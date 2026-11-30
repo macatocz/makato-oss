@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.176.3](https://github.com/macatocz/makato-oss/compare/v0.176.2...v0.176.3) (2026-11-30)
+
+
+### 🐛 Bug Fixes
+
+* **env:** resolve persistent plugin roots from OMP registry ([#198](https://github.com/macatocz/makato-oss/issues/198)) ([9b236f1](https://github.com/macatocz/makato-oss/commit/9b236f141f2c0f926572c7c227782e85440ca8ea))
+
 ## [0.176.2](https://github.com/macatocz/makato-oss/compare/v0.176.1...v0.176.2) (2026-11-28)
 
 
