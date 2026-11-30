@@ -261,6 +261,10 @@ diff -u /tmp/makato-marketplace-plugins /tmp/makato-installed-plugins
 rm -f /tmp/makato-marketplace-plugins /tmp/makato-installed-plugins
 ```
 
+Install the optional [persistent OMP plugin environment](../README.md#persistent-omp-plugin-roots-linux)
+before starting new sessions. Run its installer once; plugin cache upgrades do not
+require reinstalling it.
+
 After updating the Makato checkout, refresh the OMP cache before starting new
 sessions:
 
