@@ -117,6 +117,38 @@ MAKATO_HEADLESS=1 claude --dangerously-skip-permissions -p "/makato-build:build-
 `MAKATO_HEADLESS=1` is mandatory for every non-interactive invocation — omitting it causes
 `MISSING_INPUT: headless-without-autonomous`.
 
+### Persistent OMP plugin roots (Linux)
+
+After installing the `makato-suite` plugins at OMP user scope, run from this checkout:
+
+```bash
+sudo /usr/bin/python3 scripts/plugin-environment.py --install
+```
+
+The opt-in initializer exports `MAKATO_BUILD_ROOT`, `MAKATO_ORCHESTRATE_ROOT`, and
+`MAKATO_ORCHESTRATE_SHARED` in new login/interactive Bash sessions and noninteractive
+Bash sessions receiving the PAM environment. It reads each user's
+`~/.omp/plugins/installed_plugins.json` and `omp-plugins.lock.json`; cache paths are
+never pinned, so a new login after `omp plugin upgrade --scope user` uses the active
+installation. Non-empty explicit roots are preserved, including inherited bindings.
+Existing shells, OMP processes, tmux server environments, and non-shell services are
+not reconfigured.
+To launch a source-checkout runner, explicitly set all three roots to that
+checkout's matching plugins first; frozen-root checks reject mixed cache/source
+installations.
+
+Requires Linux with `/etc/profile.d`, `/etc/bash.bashrc`, PAM environment loading,
+and `/usr/bin/python3` 3.10+. The installer preserves unrelated configuration, backs
+up modified files privately under `/var/backups/makato-plugin-environment`, and
+refuses a conflicting `BASH_ENV`. The copied resolver lives outside plugin caches;
+rerun the installer only when updating the initializer itself.
+
+For a single current shell instead of a system installation:
+
+```bash
+eval "$(python3 scripts/plugin-environment.py)"
+```
+
 ## Provider switching
 
 makato's autonomous roles route through one of three provider profiles declared in

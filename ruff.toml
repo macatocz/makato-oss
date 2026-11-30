@@ -28,6 +28,8 @@ extend-exclude = ["*.md"]
 "plugins/makato-orchestrate/scripts/tests/test_task_schedule.py" = "py310"
 # infra/bootstrap-vllm.sh runs the resolver with the vLLM venv's Python 3.12.
 "scripts/resolve-model-profile.py" = "py312"
+# System shell initialization uses the distribution's Python, independently of the dev venv.
+"scripts/plugin-environment.py" = "py310"
 
 [lint]
 select = ["E", "F", "W", "I"]
