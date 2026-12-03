@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.177.0](https://github.com/macatocz/makato-oss/compare/v0.176.3...v0.177.0) (2026-12-03)
+
+
+### ✨ Features
+
+* **makato-sagibeast:** add visualize-diagram skill ([#200](https://github.com/macatocz/makato-oss/issues/200)) ([753a709](https://github.com/macatocz/makato-oss/commit/753a70971fd5b7341314402c928a89d94e54ae21))
+
 ## [0.176.3](https://github.com/macatocz/makato-oss/compare/v0.176.2...v0.176.3) (2026-11-30)
 
 
