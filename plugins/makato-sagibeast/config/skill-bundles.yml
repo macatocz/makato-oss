@@ -23,6 +23,21 @@ bundles:
       - sagibeast-connect-testbox
       - sagibeast-refresh-runtime
 
+  - name: sagibeast-runpod-setup
+    globs:
+      - "plugins/makato-sagibeast/skills/sagibeast-setup-runpod/**/*.md"
+      - "infra/runpod/**"
+    task_contains:
+      - "setup runpod"
+      - "set up runpod"
+      - "connect runpod"
+      - "runpod onboarding"
+      - "runpod mcp"
+      - "sagibeast runpod"
+      - "cmai runpod"
+    skills:
+      - sagibeast-setup-runpod
+
   - name: sagibeast-runtime-refresh
     globs:
       - "scripts/vast-*.sh"

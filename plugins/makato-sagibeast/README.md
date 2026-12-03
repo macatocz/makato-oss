@@ -9,8 +9,8 @@ and sorting, review and lifecycle management, time and financial-claims evaluati
 testbox-provisioning and connection skills that give CMAI agents the development environments they
 run those contract workflows in.
 
-**Why**: Reduces manual effort and errors in contract workflows by giving CMAI agents the skills
-to handle contracts end-to-end.
+**Why**: Reduces manual effort and errors in contract workflows by giving CMAI agents the skills to
+handle contracts end-to-end.
 
 ## What Belongs Here
 
@@ -24,6 +24,7 @@ to handle contracts end-to-end.
 - Sorting and classifying contract documents into structured categories
 - Testbox VM provisioning and connectivity for CMAI agents
 - Operating the Sagibeast Vast.ai deployment (runtime refresh, instance migration)
+- Interactive visualizations of CMAI architecture and contract-workflow diagrams for review and onboarding
 
 ## What Does NOT Belong Here
 
@@ -37,7 +38,7 @@ to handle contracts end-to-end.
 
 Two independent track — document processing and testbox environment management:
 
-```
+```text
 Document processing
 ─────────────────────────────────────────────────────────────────────
  .dotx / .docx template
@@ -97,6 +98,26 @@ not registered for automatic routing. Version: 1.0.0.
 
 See [the migration runbook](skills/sagibeast-migrate-instance/SKILL.md).
 
+### Runpod access
+
+Use `/sagibeast-setup-runpod setup opencode` from the CMAI project to configure project-local Runpod
+access for contract OCR, document extraction, and inference; use `status` for read-only checks. In
+OpenCode V2, sign in through `/mcps` → **runpod**. Access is verified only after a successful
+read-only Pod list (an empty list passes). Skills installation is optional and needs Node >=22.20;
+older Node skips it without an upgrade, using MCP-hosted playbooks instead. No resources, CLI/Flash,
+API keys, accounts, or document uploads are created during onboarding. See
+[the setup workflow](skills/sagibeast-setup-runpod/SKILL.md).
+
+### Diagram visualization
+
+Use `/visualize-diagram <diagram-image> [documentation ...]` to turn an existing CMAI architecture
+or contract-workflow diagram into one interactive HTML page in the Sagibeast design language:
+animated flows, keyboard-accessible nodes, and detail panels that summarize the key points of the
+provided documentation without adding facts. Without documentation every node stays visual-only. A
+Playwright check then verifies the skill rules in headless Chromium (design tokens, accessibility,
+layout, topology counts). Interactive, so not registered for automatic routing. Version: 1.0.0. See
+[the visualization workflow](skills/visualize-diagram/SKILL.md).
+
 ### Skill catalog
 
 | Skill | Description | Input | Output | Version |
@@ -108,38 +129,49 @@ See [the migration runbook](skills/sagibeast-migrate-instance/SKILL.md).
 | [`sagibeast-create-testbox`](skills/sagibeast-create-testbox/SKILL.md) | Provision a new sagibeast testbox VM (Multipass, EC2, or Hetzner) for E2E parity testing when Docker Compose on host is insufficient — cross-node ADR-0023 perimeter, team-shared long-running E2E rigs, or stable-egress-IP scenarios. (interactive) | Provider choice (Multipass / EC2 / Hetzner); optional: runtime, cpus, memGB, diskGB, os | Provisioned and configured testbox VM accessible via SSH as `sagibeast.testbox`; SSH config entry added to `~/.ssh/config` | 2.0.0 |
 | [`sagibeast-migrate-instance`](skills/sagibeast-migrate-instance/SKILL.md) | Move a live Sagibeast deployment between Vast.ai instances: batched owner decisions, provisioning, preflight, warm/cold sync with manifest proof, scripted cutover, rollback, post-cutover steps. (interactive, operator-gated) | SSH alias of the source host, run on the target; optional phase to resume | Target serving the source's exact release and data; receipts and JSONL audit in one state directory; source stopped as rollback | 1.0.0 |
 | [`sagibeast-refresh-runtime`](skills/sagibeast-refresh-runtime/SKILL.md) | Refresh Sagibeast code on an existing Compose deployment and recreate application services, workers and network dependents; verify freshness and behavior. | Optional host, revision, `--check-only` | Deployed SHA, service actions, health and behavioral evidence | 1.0.1 |
+| [`sagibeast-setup-runpod`](skills/sagibeast-setup-runpod/SKILL.md) | Onboard Runpod access for CMAI contract OCR, extraction, and inference; no provisioning. | `setup` or `status`; OpenCode V2 or Claude Code project | Skills availability, MCP configured/authentication pending/verified status, sanitized JSONL audit | 1.0.0 |
+| [`visualize-diagram`](skills/visualize-diagram/SKILL.md) | Turn an existing CMAI architecture diagram into an interactive single-file HTML visualization with animated flows and detail panels summarizing the provided documentation, in the Sagibeast design language; verified with Playwright. (interactive) | Diagram screenshot or image path; optional documentation text or files | Standalone `.html` page, Playwright rule report and screenshots, visual-only node list, JSONL audit | 1.0.0 |
 
 ## Notable Governance Files
 
-| File | Purpose |
-|------|---------|
-| `plugins/makato-sagibeast/AGENTS.md` | Governance file — goal, what belongs/does not, skill authoring rules, file structure, versioning policy, and PR checklist |
-| `plugins/makato-sagibeast/.claude-plugin/plugin.json` | Plugin manifest — name, description, author; no version field (repo versioned via release-please) |
-| `plugins/makato-sagibeast/README.md` | User-facing documentation — goal, workflow diagram, skills table, plugin connections, prerequisites, installation, and version |
-| `plugins/makato-sagibeast/CHANGELOG.md` | Version history updated with each PR per plugin convention |
-| `plugins/makato-sagibeast/CLAUDE.md` | Routes to AGENTS.md via `@AGENTS.md` include directive |
+| File                                                  | Purpose                                                                                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `plugins/makato-sagibeast/AGENTS.md`                  | Governance file — goal, what belongs/does not, skill authoring rules, file structure, versioning policy, and PR checklist      |
+| `plugins/makato-sagibeast/.claude-plugin/plugin.json` | Plugin manifest — name, description, author; no version field (repo versioned via release-please)                              |
+| `plugins/makato-sagibeast/README.md`                  | User-facing documentation — goal, workflow diagram, skills table, plugin connections, prerequisites, installation, and version |
+| `plugins/makato-sagibeast/CHANGELOG.md`               | Version history updated with each PR per plugin convention                                                                     |
+| `plugins/makato-sagibeast/CLAUDE.md`                  | Routes to AGENTS.md via `@AGENTS.md` include directive                                                                         |
 
 ## Plugin Connections
 
-| Direction | Plugin | What flows |
-|-----------|--------|------------|
-| Complementary | `makato-build` | Testbox VMs provisioned by makato-sagibeast are the runtime environment where makato-build deploys and tests CMAI agents |
+| Direction     | Plugin             | What flows                                                                                                                                    |
+| ------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Complementary | `makato-build`     | Testbox VMs provisioned by makato-sagibeast are the runtime environment where makato-build deploys and tests CMAI agents                      |
 | Complementary | `makato-langgraph` | LangGraph-based CMAI agents are built with makato-langgraph skills; makato-sagibeast provides the hosting and testbox environment they run in |
 
 ## Prerequisites / MCP Servers
 
-| Server | Purpose | Required |
-|--------|---------|----------|
-| `sagibeast-cmai` | Placeholder for CMAI external system integration — not yet configured. Configure the server connection in `.mcp.json` before use. | No |
+| Server           | Purpose                                                                                                                           | Required               |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `sagibeast-cmai` | Placeholder for CMAI external system integration — not yet configured. Configure the server connection in `.mcp.json` before use. | No                     |
+| `runpod`         | Hosted Runpod MCP at `https://mcp.runpod.io/`; OpenCode V2 uses project `mcp.servers` and OAuth via `/mcps`.                      | Only for Runpod access |
 
 External prerequisites:
 
 - Multipass, AWS EC2, or Hetzner account for testbox VM provisioning (`sagibeast-create-testbox`)
-- 1Password CLI (`op`) installed and authenticated for credential sync (`sagibeast-connect-testbox --sync-creds`)
+- 1Password CLI (`op`) installed and authenticated for credential sync
+  (`sagibeast-connect-testbox --sync-creds`)
 - LibreOffice installed for Excel formula recalculation (`manage-microsoft-excel`)
 - Python with `pypdf`, `pdfplumber`, and OCR tooling for PDF processing (`manage-pdf`)
-- Python with `python-docx` or direct OOXML parsing for Word template extraction (`dotx-schema-extractor`)
+- Python with `python-docx` or direct OOXML parsing for Word template extraction
+  (`dotx-schema-extractor`)
+- Python with `playwright` and its Chromium (`python3 -m playwright install chromium`) for the
+  browser rule check (`visualize-diagram`)
 - `sagibeast-cmai` MCP server configured in `.mcp.json` before CMAI external system integration
+- OpenCode V2 or Claude Code, network access, and a Runpod account for Runpod onboarding;
+  Node >=22.20 only for optional OpenCode skills installation. Headless runs need an
+  operator-supplied `RUNPOD_API_KEY`; secrets are never printed or stored literally in project
+  config.
 
 ## Installation
 

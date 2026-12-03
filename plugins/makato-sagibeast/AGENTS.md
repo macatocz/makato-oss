@@ -28,6 +28,7 @@ Provide skills for the Sagibeast (CMAI) platform covering contract document proc
 - Sorting and classifying contract documents into structured categories
 - Testbox VM provisioning and connectivity for CMAI agents
 - Operating the Sagibeast Vast.ai deployment that hosts CMAI (runtime refresh, instance migration)
+- Interactive visualizations of CMAI architecture and contract-workflow diagrams for review and onboarding
 
 ## What Does NOT Belong Here
 
@@ -66,7 +67,8 @@ plugins/makato-sagibeast/
 │   ├── sagibeast-connect-testbox/  # Connect to an existing CMAI testbox VM
 │   ├── sagibeast-create-testbox/   # Provision a new CMAI testbox VM
 │   ├── sagibeast-migrate-instance/ # Move a live deployment between Vast.ai instances
-│   └── sagibeast-refresh-runtime/  # Refresh code and recreate containers on a deployment
+│   ├── sagibeast-refresh-runtime/  # Refresh code and recreate containers on a deployment
+│   └── visualize-diagram/          # Interactive HTML from a CMAI architecture diagram
 ├── AGENTS.md
 ├── CHANGELOG.md
 ├── CLAUDE.md

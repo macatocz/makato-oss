@@ -17,6 +17,8 @@
     "build-coordinate-repos": "optional multi-repository PR coordination instead of the single-repository build-create-pr path shown in the diagram",
     "sagibeast-refresh-runtime": "operator-driven Docker Compose refresh for an existing deployment; intentionally not drawn on the build pipeline flow diagram",
     "sagibeast-migrate-instance": "operator-gated runbook for moving a live deployment between Vast.ai instances; intentionally not drawn on the build pipeline flow diagram",
+    "sagibeast-setup-runpod": "operator onboarding for Runpod skills and MCP authentication; intentionally not drawn on the build pipeline flow diagram",
+    "visualize-diagram": "makato-sagibeast interactive diagram visualization utility; not a pipeline step, intentionally not drawn on the flow diagram",
     "building-with-jev-skill": "makato-typesafeai reference skill for the Jev/TypeSafe API; not a pipeline step, intentionally not drawn on the flow diagram",
     "how-to-typesafe-ai": "makato-typesafeai reference skill for TypeSafe AI application patterns; not a pipeline step, intentionally not drawn on the flow diagram",
     "workflow-state": "rendered as data node 'workflow-state.json' (id=state), not a skill node",

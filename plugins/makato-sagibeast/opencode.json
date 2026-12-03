@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": ["./skills"],
+  "mcp": {
+    "servers": {
+      "runpod": {
+        "type": "remote",
+        "url": "https://mcp.runpod.io/"
+      }
+    }
+  }
+}
