@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<!--
+  Placeholders: <lang> (en | cs), <page-title>, <section-badge>, <description>, <source-url>,
+  <source-label>, <hint>, <svg-height>, <svg-aria-label>, <svg-content>, <detail-panels>.
+  Remove the source link line when no source URL exists. Keep tokens, classes, defs and script as is.
+-->
+<html lang="<lang>">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title><page-title></title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --color-accent: #3f4add;
+    --color-accent-hover: #525ce0;
+    --color-accent-2: #9095e8;
+    --color-accent-soft: #eaf0ff;
+    --color-violet: #894ed6;
+    --color-violet-soft: #f3edfb;
+    --color-canvas: #fcfbfc;
+    --color-card-bg: #ffffff;
+    --color-surface-muted: #f6f6f6;
+    --color-border: #e7e7e7;
+    --color-border-input: #dedede;
+    --color-text-primary: #151515;
+    --color-text-secondary: #6f6f6f;
+    --color-text-tertiary: #8f8f8f;
+    --color-error: #d02c2a;
+    --shadow-xs: 0 1px 1px 0 rgba(21, 21, 21, 0.05);
+    --shadow-sm: 0 1px 2px 0 rgba(21, 21, 21, 0.06);
+    --dot-grid: rgba(21, 21, 21, 0.18);
+    --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 16px;
+    background: var(--color-canvas);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  code { font-family: var(--font-mono); font-size: 13px; }
+
+  .card {
+    max-width: 1220px;
+    margin: 0 auto;
+    background: var(--color-card-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-sm);
+  }
+  .card-head { padding: 24px; }
+  .badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+  h1 { margin: 12px 0 4px; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+  .description { margin: 0; max-width: 780px; color: var(--color-text-secondary); }
+  .head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border: 1px solid var(--color-border-input);
+    border-radius: 6px;
+    background: var(--color-card-bg);
+    box-shadow: var(--shadow-xs);
+    color: var(--color-text-primary);
+    font-weight: 500;
+    text-decoration: none;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+  .btn-secondary:hover { color: var(--color-accent-hover); }
+  .hint { color: var(--color-text-secondary); font-size: 12px; line-height: 16px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+  .svg-area {
+    margin: 0 24px 24px;
+    padding: 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background-color: var(--color-card-bg);
+    background-image: radial-gradient(var(--dot-grid) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+    overflow-x: auto;
+  }
+  #flow-svg { display: block; width: 100%; min-width: 760px; height: auto; font-family: var(--font-sans); }
+
+  .layer-box { stroke-width: 1; stroke-dasharray: 4 4; }
+  .layer-brain .layer-box { fill: var(--color-accent-soft); stroke: var(--color-accent-2); }
+  .layer-body .layer-box { fill: var(--color-violet-soft); stroke: var(--color-violet); stroke-opacity: 0.45; }
+  .layer-neutral .layer-box { fill: var(--color-surface-muted); stroke: var(--color-border-input); }
+  .layer-label { fill: var(--color-text-primary); font-size: 12px; font-weight: 500; }
+
+  .node-box { fill: var(--color-card-bg); stroke: var(--color-border); stroke-width: 1; transition: stroke 120ms ease; }
+  .icon-well { fill: var(--color-accent-soft); }
+  .icon-well.is-static { fill: var(--color-surface-muted); }
+  .icon { color: var(--color-accent); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-well.is-static + .icon { color: var(--color-text-secondary); }
+  .node-title { fill: var(--color-text-primary); font-size: 14px; font-weight: 600; }
+  .node-sub { fill: var(--color-text-secondary); font-size: 12px; }
+  .node-sep { stroke: var(--color-border); stroke-width: 1; }
+  .node-cta { fill: var(--color-accent); font-size: 12px; font-weight: 500; }
+  .svg-node { cursor: pointer; outline: none; }
+  .svg-node:hover .node-box { stroke: var(--color-border-input); }
+  .svg-node:focus-visible .node-box { stroke: var(--color-accent); stroke-width: 2; }
+  .active-ring { fill: none; stroke: var(--color-accent); stroke-width: 2; pointer-events: none; }
+
+  .edge { fill: none; stroke-width: 1.5; }
+  .edge-primary { stroke: var(--color-accent); }
+  .edge-secondary { stroke: var(--color-accent-2); }
+  .edge-body { stroke: var(--color-violet); }
+  .edge-optional { stroke: var(--color-text-tertiary); stroke-dasharray: 5 4; }
+  .edge-error { stroke: var(--color-error); }
+  .arrow-primary, .dot-primary, .edge-tag-primary .edge-label-dot { fill: var(--color-accent); }
+  .arrow-secondary, .dot-secondary, .edge-tag-secondary .edge-label-dot { fill: var(--color-accent-2); }
+  .arrow-body, .dot-body, .edge-tag-body .edge-label-dot { fill: var(--color-violet); }
+  .arrow-optional, .dot-optional, .edge-tag-optional .edge-label-dot { fill: var(--color-text-tertiary); }
+  .arrow-error, .dot-error, .edge-tag-error .edge-label-dot { fill: var(--color-error); }
+  .edge-label-bg { fill: var(--color-card-bg); stroke: var(--color-border); stroke-width: 1; }
+  .edge-label { fill: var(--color-text-secondary); font-size: 12px; font-weight: 500; }
+  .step-badge circle { fill: var(--color-card-bg); stroke: var(--color-border-input); }
+  .step-badge text { fill: var(--color-text-primary); font-size: 11px; font-weight: 600; text-anchor: middle; }
+
+  .detail-panel {
+    max-width: 1220px;
+    margin: 0 auto;
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    visibility: hidden;
+    transition: max-height 0.3s ease, opacity 0.2s ease, visibility 0.3s;
+  }
+  .detail-panel.is-open { max-height: 900px; opacity: 1; visibility: visible; }
+  .detail-inner {
+    margin-top: 12px;
+    background: var(--color-card-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .detail-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 10px 20px;
+    background: var(--color-surface-muted);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .detail-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
+  .detail-pill {
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-card-bg);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .detail-close {
+    margin-left: auto;
+    width: 32px;
+    height: 32px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 18px;
+    cursor: pointer;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+  .detail-close:hover { border-color: var(--color-border-input); color: var(--color-text-primary); }
+  .detail-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; padding: 20px; }
+  .detail-cols h4 { margin: 0 0 8px; color: var(--color-text-secondary); font-size: 13px; line-height: 20px; font-weight: 500; }
+  .detail-cols ul { margin: 0; padding: 0; list-style: none; }
+  .detail-cols li { position: relative; padding-left: 16px; margin-bottom: 6px; line-height: 1.6; }
+  .detail-cols li::before { content: "▸"; position: absolute; left: 0; color: var(--color-text-tertiary); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .detail-panel, .node-box, .btn-secondary, .detail-close { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main class="card">
+  <header class="card-head">
+    <span class="badge"><section-badge></span>
+    <h1><page-title></h1>
+    <p class="description"><description></p>
+    <div class="head-row">
+      <a class="btn-secondary" href="<source-url>" target="_blank" rel="noopener"><source-label></a>
+      <span class="hint"><hint></span>
+    </div>
+  </header>
+  <div class="svg-area">
+    <svg id="flow-svg" viewBox="0 0 1120 <svg-height>" role="group" aria-label="<svg-aria-label>">
+      <defs>
+        <marker id="arrow-primary" class="arrow-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-secondary" class="arrow-secondary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-body" class="arrow-body" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-optional" class="arrow-optional" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-error" class="arrow-error" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-primary-start" class="arrow-primary" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-secondary-start" class="arrow-secondary" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-body-start" class="arrow-body" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+        <marker id="arrow-optional-start" class="arrow-optional" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker>
+          <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol>
+          <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></symbol>
+          <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+          <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+          <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 19h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 10.1 4.5 4.5 0 0 0 7 19z"/></symbol>
+          <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+          <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+          <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
+      </defs>
+      <svg-content>
+    </svg>
+  </div>
+</main>
+<!--
+  One panel per interactive node, in node reading order. Omit a column without sourced facts and
+  the pill when the node has no layer. Column headings and close label follow the page language.
+  <section class="detail-panel" id="detail-ID" aria-labelledby="detail-ID-title">
+    <div class="detail-inner">
+      <header class="detail-head">
+        <h3 class="detail-title" id="detail-ID-title">TITLE</h3>
+        <span class="detail-pill">LAYER</span>
+        <button type="button" class="detail-close" data-node="ID" aria-label="Close details">×</button>
+      </header>
+      <div class="detail-cols">
+        <div><h4>What it does</h4><ul><li>Sourced fact</li></ul></div>
+        <div><h4>Why it matters</h4><ul><li>Sourced fact</li></ul></div>
+      </div>
+    </div>
+  </section>
+-->
+<detail-panels>
+<script>
+  (function () {
+    var svg = document.getElementById("flow-svg");
+    var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var openId = null;
+
+    if (reduceMotion) {
+      svg.querySelectorAll(".flow-dot").forEach(function (dot) { dot.remove(); });
+    }
+
+    function nodeById(id) {
+      return svg.querySelector('.svg-node[data-node="' + id + '"]');
+    }
+
+    function drawRing(node) {
+      var old = svg.querySelector(".active-ring");
+      if (old) old.remove();
+      if (!node) return;
+      var box = node.querySelector(".node-box").getBBox();
+      var ring = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      ring.setAttribute("class", "active-ring");
+      ring.setAttribute("x", box.x - 4);
+      ring.setAttribute("y", box.y - 4);
+      ring.setAttribute("width", box.width + 8);
+      ring.setAttribute("height", box.height + 8);
+      ring.setAttribute("rx", 11);
+      svg.appendChild(ring);
+    }
+
+    function closePanel(id, returnFocus) {
+      var panel = document.getElementById("detail-" + id);
+      var node = nodeById(id);
+      if (panel) panel.classList.remove("is-open");
+      if (node) {
+        node.setAttribute("aria-expanded", "false");
+        if (returnFocus) node.focus();
+      }
+      drawRing(null);
+      openId = null;
+    }
+
+    function togglePanel(node) {
+      var id = node.dataset.node;
+      if (openId === id) { closePanel(id, true); return; }
+      if (openId) closePanel(openId, false);
+      var panel = document.getElementById("detail-" + id);
+      if (!panel) return;
+      panel.classList.add("is-open");
+      node.setAttribute("aria-expanded", "true");
+      drawRing(node);
+      openId = id;
+      // Scroll after the expand transition so the panel's final height is measured.
+      setTimeout(function () {
+        var fits = svg.getBoundingClientRect().height + panel.getBoundingClientRect().height + 16 <= window.innerHeight;
+        (fits ? svg : panel).scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: fits ? "start" : "center" });
+      }, reduceMotion ? 0 : 320);
+    }
+
+    svg.querySelectorAll(".svg-node").forEach(function (node) {
+      node.addEventListener("click", function () { togglePanel(node); });
+      node.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          togglePanel(node);
+        }
+      });
+    });
+    document.querySelectorAll(".detail-close").forEach(function (button) {
+      button.addEventListener("click", function () { closePanel(button.dataset.node, true); });
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && openId) closePanel(openId, true);
+    });
+  })();
+</script>
+</body>
+</html>

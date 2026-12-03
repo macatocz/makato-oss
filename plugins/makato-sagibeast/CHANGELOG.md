@@ -14,6 +14,17 @@
 
 ### Added
 
+- `visualize-diagram` 1.0.0 — turns an existing CMAI architecture or contract-workflow diagram
+  into a single-file interactive HTML page in the Sagibeast design language (light canvas, indigo
+  accent, IBM Plex, no gradients or emoji): confirmed node/edge analysis, detail panels that
+  summarize the key points of the provided documentation without adding facts, keyboard and
+  reduced-motion support, Sagibeast context reference (Brain/Body, modules, deployment models, Czech
+  terms) and JSONL audit. Step 6 runs `scripts/check_visualization.py`, a Playwright check in
+  headless Chromium that verifies the skill rules (palette and accent use, emoji/gradients, ARIA,
+  keyboard/click/Escape, WCAG AA contrast, reduced motion, overlaps and overflow, references,
+  topology counts, panels only with documentation, panel numbers missing from the documentation)
+  and writes screenshots for comparison with the source image.
+  Interactive, so not registered in `config/skill-bundles.yml` or `task-skill-map.json`.
 - `sagibeast-migrate-instance` 1.0.0 — operator runbook for moving a live Sagibeast deployment
   between Vast.ai instances: one batched owner-decision round (hardware, move-don't-upgrade
   release, cold-sync backup, custody, rotation, window, source destruction), parallel access setup,

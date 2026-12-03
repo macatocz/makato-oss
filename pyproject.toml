@@ -49,6 +49,7 @@ testpaths = [
   "plugins/makato-orchestrate/scripts/tests",
   "plugins/makato-plan/tests",
   "plugins/makato-sagibeast/skills/dotx-schema-extractor/tests",
+  "plugins/makato-sagibeast/skills/visualize-diagram/tests",
 ]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
