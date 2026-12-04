@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.177.1](https://github.com/macatocz/makato-oss/compare/v0.177.0...v0.177.1) (2026-12-04)
+
+
+### 🐛 Bug Fixes
+
+* **makato-build:** isolate and prepare build-start canaries ([#203](https://github.com/macatocz/makato-oss/issues/203)) ([9149969](https://github.com/macatocz/makato-oss/commit/91499691751d9902debf54fbed19179d44931529))
+
 ## [0.177.0](https://github.com/macatocz/makato-oss/compare/v0.176.3...v0.177.0) (2026-12-03)
 
 
