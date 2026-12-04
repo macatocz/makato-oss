@@ -5,11 +5,11 @@ description: >-
   implementation mode, initializes the build log, and kicks off /build-refine. Use when starting a
   new story build, beginning the makato-build workflow, running build-start on a work item, or
   starting local work without a ticket.
-version: "1.11.3"
+version: "1.12.0"
 argument-hint: "[work-item-key]"
 allowed-tools: [Bash]
 metadata:
-  last_updated: "2026-10-17"
+  last_updated: "2026-12-04"
 ---
 
 # build-start
@@ -291,9 +291,12 @@ Run a single canary test to verify the test framework is operational before disp
 `/build-refine`. This catches a broken baseline early — before planning commits to file targets on a
 red foundation.
 
-**Discover the unit command** by dispatching the `gate-scout` agent (same agent used by
-`/build-verify`). If no unit command is discovered (no test framework present in the project), log a
-skip entry and proceed to Step 3 unchanged:
+**Discover commands** with `gate-scout` (the same agent used by `/build-verify`).
+Pass `REPO_ROOT=$WORKTREE_PATH`, not the main checkout. Read its `setup_command`,
+`python_venv`, `canary_command` and full-suite `unit` fields. Never replace a discovered project
+runner with an absolute Python path from the main checkout or a bare global `pytest`.
+If `unit` is `"not found"` because the project has no test framework, log a skip
+entry and proceed to Step 3 unchanged:
 
 ```bash
 "$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"<ISO>","skill":"build-start","story":"<key>","step":"canary-skipped","status":"ok","data":{"reason":"no-unit-command"}}'
@@ -313,54 +316,72 @@ so the audit trail records the skip:
 }
 ```
 
-When a unit command is discovered, run it once with a timeout of 30 seconds (or the equivalent flag
-for the discovered runner — e.g. `--timeout 30` for pytest, `--testTimeout 30000` for jest) **from
-`$WORKTREE_PATH`**:
+When a framework exists, `canary_command` must name one existing, deterministic
+unit test, not the whole unit suite. If it cannot be resolved, HALT with
+`CANARY_SETUP_FAILED`; do not treat an unresolved command as no test framework.
+
+**Prepare dependencies before timing the test.** Use the discovered lockfile-backed
+`setup_command` and the same test extras/groups and platform profile as CI. For
+example, a uv project whose CI declares test and CPU extras uses
+`uv sync --locked --python-preference only-managed --extra test --extra cpu`,
+then `uv run --locked --no-sync python -m pytest <existing-node-id> -q`.
+Do not guess CPU/GPU extras, install packages globally, change `uv.lock`, or reuse
+the main checkout's `.venv`. An absent `.venv` is normal in a fresh worktree.
+Normalize a null `setup_command` to an empty string only when no preparation is
+required; never skip declared test dependencies.
+For unmanaged Python (`python_venv: true`), invoke the helper with the
+project-compatible Python version; it bootstraps `.venv` before the CI-derived
+pip setup. Do not use an absolute external Python/pip inside that setup.
+
+Run the shared helper once:
 
 ```bash
-(cd "$WORKTREE_PATH" && <unit_command> --timeout 30)
+VENV_ARGS=()
+if [[ "$PYTHON_VENV" == "true" ]]; then VENV_ARGS=(--python-venv); fi
+python3 "$MAKATO_BUILD_ROOT/shared/build_start_canary.py" \
+  --worktree "$WORKTREE_PATH" \
+  --setup-command "$SETUP_COMMAND" \
+  --command "$CANARY_COMMAND" "${VENV_ARGS[@]}"
 ```
 
-- **Canary passes (exit 0):** append one `build.jsonl` entry and proceed to Step 3:
+The helper binds uv to `$WORKTREE_PATH/.venv`, constrains Poetry/PDM/pipenv to
+in-project environments, rejects external virtualenv symlinks, and removes
+inherited Python/project-path overrides. Venv bootstrap and dependency setup
+share a 600-second deadline. Only the test has the 30-second deadline; timeout
+kills its process group, including descendants. Shell commands and pipelines
+fail fast even when a later logger succeeds. No runner flags are appended:
+pytest's `--timeout` requires an optional plugin and is not a portable deadline.
+Child output goes to stderr; stdout is one JSON outcome containing `event`,
+`phase`, `command`, `exit_code` and `timed_out`.
 
-  ```json
-  {
-    "ts": "<ISO>",
-    "skill": "build-start",
-    "story": "<key>",
-    "step": "canary",
-    "status": "ok",
-    "data": { "event": "CANARY_PASSED", "unit_command": "<discovered-command>" }
-  }
-  ```
+Append one `build.jsonl` `step: "canary"` entry with the helper outcome in `data`,
+plus `setup_command`, `python_venv`, `canary_command` and `worktree_path`:
 
-- **Canary fails (non-zero exit or timeout):** append one `build.jsonl` entry, then HALT with
-  `CANARY_FAILED`:
+- **`CANARY_PASSED`:** record `status: "ok"` and proceed to Step 3.
+- **`CANARY_SETUP_FAILED`:** record `status: "error"` and
+  `data.halt_code: "CANARY_SETUP_FAILED"`, then stop. Report the actual setup
+  error and command. Missing packages, lock drift or a failed dependency install
+  are environment failures, not evidence that the application tests are red.
+- **`CANARY_FAILED`:** record `status: "error"` and
+  `data.halt_code: "CANARY_FAILED"`, then stop. Report the exact command, exit
+  code and timeout flag. Do not claim tests failed if the runner never collected
+  them; preserve its diagnostics.
 
-  ```json
-  {"ts":"<ISO>","skill":"build-start","story":"<key>","step":"canary","status":"error","data":{"event":"CANARY_FAILED","unit_command":"<discovered-command>","exit_code":<N>}}
-  ```
-
-  Stop immediately. Do NOT proceed to Step 3 or dispatch `/build-refine`. Return a clear message to
-  the user:
-
-  > "The canary test run failed before planning began. The test framework is broken or the baseline
-  > is already red. Fix the test failures first, then re-run `build-start`. Failing command:
-  > `<unit_command> --timeout 30` Exit code: `<N>`"
-
-  In **autonomous mode** (`--autonomous`): return R1 `status: "failure"` with
-  `data.halt_code: "CANARY_FAILED"` and
-  `errors: ["CANARY_FAILED: unit command exited <N> before build-refine dispatch"]`.
+Neither failure may proceed to Step 3 or dispatch `/build-refine`. Do not retry
+a failed test through a different interpreter or by skipping dependencies. In
+autonomous mode return R1 `status: "failure"` with `data.halt_code` equal to the
+outcome event and `errors: ["<event>: <phase> command exited <N> before planning"]`.
 
 ## HALT Codes
 
-This skill registers one skill-level halt code. See `plugins/makato-build/halt-codes.md` for the
-full registry.
+This skill registers the following halt codes. See
+`plugins/makato-build/halt-codes.md` for the full registry.
 
 | Code            | Step    | Route               | Description                                                                                                                                                                                                                 |
 | --------------- | ------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DOR_NOT_READY` | Step 1b | operator-escalation | Board item Status is not Ready (e.g. Todo, Blocked, In Progress). The issue must be moved to Ready before starting a build session. In autonomous mode returns R1 `status:"failure"` with `data.halt_code:"DOR_NOT_READY"`. |
-| `CANARY_FAILED` | Step 2e | operator-escalation | Unit command exited non-zero or timed out before `build-refine` was dispatched. See `halt-codes.md` for recovery instructions.                                                                                              |
+| `CANARY_SETUP_FAILED` | Step 2e | operator-escalation | Test dependencies could not be prepared in the selected worktree, or no single-test command could be resolved. No red application baseline has been established. |
+| `CANARY_FAILED` | Step 2e | operator-escalation | The prepared single-test command exited non-zero or exceeded its process deadline before planning. Preserve the runner diagnostics. |
 
 ### Step 3 — Validate or create spec
 

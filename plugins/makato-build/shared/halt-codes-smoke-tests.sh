@@ -61,6 +61,7 @@ EXPECTED_CODES=(
   RENDER_FAILED
   RUNTIME_QA_BLOCKED
   CANARY_FAILED
+  CANARY_SETUP_FAILED
 )
 for code in "${EXPECTED_CODES[@]}"; do
   if grep -qE "\`${code}\`|\`${code}: " "$REGISTRY"; then
