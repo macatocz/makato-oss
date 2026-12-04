@@ -10,6 +10,17 @@ here on merge to main; release-please will date and version them at the next rel
 
 ## [Unreleased]
 
+### Fixed — build-start canary environment
+
+- Prepare locked project test dependencies in the selected worktree before timing a single
+  canary, including the test extras/groups and platform profile declared by CI. Run pytest
+  through the project Python, never a shared or global interpreter.
+- Separate setup failures from canary failures and apply a process deadline without requiring
+  pytest-timeout. Kill timed-out descendants; replace prose-only checks with executable
+  environment-isolation and deadline regressions.
+- Bootstrap unmanaged Python environments locally, constrain native Python managers to
+  in-project environments, and preserve failures in pipelines and multiline setup/test commands.
+
 ### Fixed — issue-backed spec audit resolution
 
 - Resolve audit logs against the configured specs directory, including issue-backed feature folders.

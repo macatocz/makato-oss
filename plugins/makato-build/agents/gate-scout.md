@@ -1,7 +1,7 @@
 ---
 name: gate-scout
 model: haiku
-version: "1.7.0"
+version: "1.8.0"
 description: >-
   Discover the repository's build, lint, unit test, integration, coverage, CI
   ownership, sensor-scope, and runtime-health commands without executing them.
@@ -65,7 +65,7 @@ probe `REPO_ROOT` for a lockfile and set `python_runner_prefix` accordingly:
 
 | Lockfile present | `python_runner_prefix` |
 |---|---|
-| `uv.lock` | `uv run` |
+| `uv.lock` | `uv run --locked` |
 | `poetry.lock` | `poetry run` |
 | `pdm.lock` | `pdm run` |
 | `Pipfile.lock` | `pipenv run` |
@@ -73,9 +73,33 @@ probe `REPO_ROOT` for a lockfile and set `python_runner_prefix` accordingly:
 
 When `python_runner_prefix` is non-empty, **prefix every extracted Python command**
 (build, lint, unit, integration, coverage, unit_coverage, integration_coverage,
-coverage_append, coverage_report) with it — e.g. `uv run pytest -m "not integration"`, not bare
-`pytest`. First lockfile match wins; report only one prefix. This prefix is
+coverage_append, coverage_report) with it — e.g. `uv run --locked --extra test python -m pytest`,
+not bare `pytest`. First lockfile match wins; report only one prefix. This prefix is
 Python-only — it never applies to Node/Maven/Gradle/Rust/Go commands.
+
+**Discover test dependency preparation too.** Return `setup_command` from the
+project's test CI setup or documented dependency-install command. Read the
+declared extras/groups and interpreter requirement; a lockfile alone does not
+prove pytest is installed. For uv, use `uv sync --locked` with the test
+extras/groups and platform profile actually used by test CI, and carry those
+selection flags into `python_runner_prefix`. If CI has no setup command, derive
+the required test extra/group from `pyproject.toml`; do not invent dependencies.
+For example, CI's `uv sync --locked --python-preference only-managed --extra test --extra cpu`
+implies `python_runner_prefix: "uv run --locked --extra test --extra cpu"`.
+CPU/GPU selection is project-specific: never add an undeclared profile.
+Do not include migrations, service startup, Git-hook installation, or runtime
+deployment in `setup_command`. Use null only when no preparation is needed; if
+required preparation cannot be established, report a discovery error instead.
+Never select a main-checkout/shared `.venv`, global pytest, `uvx pytest`, or
+unlocked `pip install pytest` as a substitute for project test dependencies.
+
+Return `python_venv: true` for an unmanaged Python unit lane (no lockfile-backed
+manager), otherwise false. For that lane the canary helper bootstraps a local
+stdlib venv before `setup_command`; invoke Python/pip through its local PATH,
+never an absolute external interpreter, `--user`, or `--system`. Preserve the
+declared Python-version requirement when selecting the helper interpreter.
+The helper constrains Poetry/PDM/pipenv to in-project environments too; do not
+override those controls in the discovered commands.
 
 ### Step 1c — Detect standalone tool configs (not just `pyproject.toml` sections)
 
@@ -173,14 +197,14 @@ For each detected config file, extract:
 **pyproject.toml**: Read `[tool.pytest.ini_options]`, `[tool.mypy]`, `[tool.ruff]` sections:
 - Build: prefer a type-checker as the Python "build" gate. If `pyrightconfig.json` exists or a `[tool.pyright]` section is present (Step 1c), the build command is `pyright`. Otherwise if mypy is configured (`[tool.mypy]`, `mypy.ini`), it is `mypy .`. Otherwise `pip install -e .` or `python -m build`.
 - Lint: `ruff check .` when Ruff is configured via `[tool.ruff]` **or** a standalone `ruff.toml` (Step 1c); else `flake8` when a flake8 config is present.
-- Unit: **directory split takes precedence over markers.** If a `tests/unit/` directory exists, the unit command is `pytest tests/unit`. Otherwise, check `[tool.pytest.ini_options]` `markers`; if an `integration` marker is defined, unit is `pytest -m "not integration"`; else `pytest`.
-- Integration: if a `tests/integration/` directory exists, integration is `pytest tests/integration`. Otherwise `pytest -m integration` when the marker is defined; else `"not found"`. When both `tests/unit/` and `tests/integration/` exist, report them as separate directory-scoped commands.
+- Unit: **directory split takes precedence over markers.** If a `tests/unit/` directory exists, the unit command is `python -m pytest tests/unit`. Otherwise, check `[tool.pytest.ini_options]` `markers`; if an `integration` marker is defined, unit is `python -m pytest -m "not integration"`; else `python -m pytest`.
+- Integration: if a `tests/integration/` directory exists, integration is `python -m pytest tests/integration`. Otherwise `python -m pytest -m integration` when the marker is defined; else `"not found"`. When both `tests/unit/` and `tests/integration/` exist, report them as separate directory-scoped commands.
 - Coverage: if `pytest-cov` is declared in the project/development/test
-  dependencies, use `pytest --cov` and read the source packages from
+  dependencies, use `python -m pytest --cov` and read the source packages from
   `[tool.coverage.run]` `source` (e.g. `--cov=src/brain --cov=src/body`);
   otherwise, if the `coverage` package is declared, use
   `coverage run -m pytest && coverage report`; otherwise return `"not found"`.
-  Never synthesize `pytest --cov` merely because a `[tool.coverage]` section
+  Never synthesize `python -m pytest --cov` merely because a `[tool.coverage]` section
   exists: without the `pytest-cov` plugin pytest rejects `--cov`.
 
 **Additional Python linters (report as separate lint commands, not folded into the primary lint):** when Step 1c detects a `biome.json`/`biome.jsonc` or `.sqlfluff`, these are independent linters that run alongside Ruff. Surface them in the output:
@@ -189,6 +213,16 @@ For each detected config file, extract:
 - `.sqlfluff` → `lint_sql: sqlfluff lint` (read `dialect` from the `[sqlfluff]` section and, if present, append `--dialect <value>`).
 
 Apply the `python_runner_prefix` from Step 1b to every command above when it is non-empty.
+
+**Single-test canary:** also return `canary_command`. Read a real, deterministic,
+non-skipped unit test and select its exact node ID or the runner's equivalent
+single-test selector, preserving the same project runner/profile as `unit`.
+For pytest, use `<python_runner_prefix> --no-sync python -m pytest <node-id> -q`
+when the runner is uv, or `<python_runner_prefix> python -m pytest <node-id> -q`
+otherwise. Do not append pytest `--timeout`, assume a plugin, or choose the
+entire unit suite for a 30-second canary. Return `"not found"` only when there
+is no unit framework; inability to identify one test in an existing suite is
+a discovery error, not permission to skip the gate.
 
 ### Step 2b — JVM version detection (Maven / Gradle projects only)
 
@@ -301,7 +335,10 @@ Emit this prose block as part of your message (before the R1 block):
 
 **project_type**: <node | maven | gradle | python | make | rust | go> (comma-separated if multiple)
 **config_files_read**: <N>
-**python_runner_prefix**: `<uv run | poetry run | pdm run | pipenv run>` | none
+**python_runner_prefix**: `<lockfile-backed runner with the discovered test selection flags>` | none
+**setup_command**: `<project test dependency preparation command>` | null
+**python_venv**: true | false _(bootstrap a local venv only for unmanaged Python)_
+**canary_command**: `<one existing unit test through the project runner>` | not found
 **java_version_required**: <version, e.g. "21"> | not applicable
 **lint_ci_divergence**: true | false
 **lint_ci_command**: `<exact command from CI>` | not found  _(Deprecated — use `lint_hook_cmd`. Will be removed in next major version.)_
@@ -335,6 +372,11 @@ Emit this prose block as part of your message (before the R1 block):
 The final element of your message MUST be a fenced ` ```json ` block containing the R1 envelope defined in `plugins/makato-build/agents/RETURN-CONTRACT.md`. Callers parse the last `json`-fenced block via `JSON.parse()` — no prose parsing.
 
 `data` shape: `{"project_type":"...","config_files_read":N,"python_runner_prefix":"...","build":"...","lint":"...","lint_js":"...","lint_sql":"...","unit":"...","integration":"...","coverage":"<exact executable command>|not found","unit_coverage":"<fresh unit collection command>|not found","integration_coverage":"<append integration collection command>|not found","coverage_append":"<append-only command prefix>|not found","coverage_report":"<report-only command>|not found","coverage_threshold":"<declared threshold>|none","sensors_ci_scope":"changed|all-files|not found","integration_ci":"<repo-relative CI file>:<line>|not found","coverage_ci":"<repo-relative CI file>:<line>|not found","java_version_required":"...","lint_ci_divergence":true|false,"lint_ci_command":"...","build_hook_cmd":"...|null","lint_hook_cmd":"...|null","pyright_env":"hook|raw","build_hook_missing":true|false,"lint_hook_missing":true|false,"health_check_cmd":"...|null"}`. Use the string `"not found"` for any command or CI location not discovered, and `"none"` for `python_runner_prefix` when no lockfile matches. `coverage_threshold` is metadata only and must never be concatenated into `coverage`.
+
+The `data` object also requires `setup_command` (string or null),
+`python_venv` (boolean) and `canary_command` (string or `"not found"`), as
+defined in Steps 1b and 2.
+
 ### Success
 
 ```json
@@ -350,18 +392,21 @@ The final element of your message MUST be a fenced ` ```json ` block containing 
   "data": {
     "project_type": "python",
     "config_files_read": 5,
-    "python_runner_prefix": "uv run",
-    "build": "uv run pyright",
-    "lint": "uv run ruff check .",
+    "python_runner_prefix": "uv run --locked --extra test",
+    "setup_command": "uv sync --locked --extra test",
+    "python_venv": false,
+    "canary_command": "uv run --locked --no-sync python -m pytest tests/unit/test_example.py::test_rejects_invalid_input -q",
+    "build": "uv run --locked --extra test pyright",
+    "lint": "uv run --locked --extra test ruff check .",
     "lint_js": "biome check .",
     "lint_sql": "sqlfluff lint --dialect postgres",
-    "unit": "uv run pytest tests/unit",
-    "integration": "uv run pytest tests/integration",
-    "coverage": "uv run coverage run -m pytest && uv run coverage report",
-    "unit_coverage": "uv run coverage run -m pytest tests/unit",
-    "integration_coverage": "uv run coverage run --append -m pytest tests/integration",
-    "coverage_append": "uv run coverage run --append -m pytest",
-    "coverage_report": "uv run coverage report -m --sort=cover --skip-covered",
+    "unit": "uv run --locked --extra test python -m pytest tests/unit",
+    "integration": "uv run --locked --extra test python -m pytest tests/integration",
+    "coverage": "uv run --locked --extra test coverage run -m pytest && uv run --locked --extra test coverage report",
+    "unit_coverage": "uv run --locked --extra test coverage run -m pytest tests/unit",
+    "integration_coverage": "uv run --locked --extra test coverage run --append -m pytest tests/integration",
+    "coverage_append": "uv run --locked --extra test coverage run --append -m pytest",
+    "coverage_report": "uv run --locked --extra test coverage report -m --sort=cover --skip-covered",
     "coverage_threshold": "90%",
     "sensors_ci_scope": "changed",
     "integration_ci": ".github/workflows/sensors.yml:469",
