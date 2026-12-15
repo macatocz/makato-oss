@@ -5,7 +5,7 @@ description: >-
   requested changes, identify and address open questions and inconsistencies,
   update GitHub issue with refined requirements. Use for change requests,
   requirement analysis, behavior comparison, scope estimation.
-version: "1.3.0"
+version: "1.4.0"
 argument-hint: "[ISSUE-KEY]"
 allowed-tools: Bash(git *) Bash(gh *) Bash(test *) Bash(python3 *) Bash(plugins/makato-orchestrate/shared/workflow-state.sh *) Read Write
 metadata:
@@ -90,25 +90,21 @@ Response handling:
 
 ### Step 1.2: Fetch Supporting Documentation
 
-Scan the issue body (from Step 1) for any `http://` or `https://` URLs.
+Inspect issue links for requirements, decisions, constraints, acceptance criteria, or evidence
+needed to resolve a specific gap. Deduplicate URLs and reuse an adequate cited excerpt already
+present in the issue or dispatch context. Skip navigation, tracking links, and unrelated background.
 
-**If no URLs found:** Set `SUPPORTING_DOCS_CONTEXT = ""` and continue silently to Step 2 — no log entry needed.
+For each remaining relevant link, fetch the section answering that requirement or evidence question
+via `WebFetch`; request a focused excerpt, not the full page. Follow another link or expand the
+excerpt only when the needed evidence is missing. Do not fetch every linked page.
 
-**If URLs found:** Fetch each URL via `WebFetch` in a best-effort, non-blocking loop:
+Store `SUPPORTING_DOCS_CONTEXT` as source-bound excerpts: URL, section/anchor when available,
+the requirement or gap it supports, and the relevant content. Keep it `""` when none are needed.
+Forward this optional context to `requirements-diff-analyzer` in Step 3.
 
-```
-for each URL in extracted_urls:
-    result = WebFetch(url=URL, prompt="Return the full page content as plain text")
-    if result succeeds:
-        append result to SUPPORTING_DOCS_CONTEXT
-    else:
-        log warning: "[analyze] WebFetch failed for <URL>: <error> — skipping"
-        continue
-```
-
-A fetch failure is logged as a warning, not a HALT. A partial fetch (some URLs succeed, some fail) is acceptable — use what was retrieved.
-
-**Store:** `SUPPORTING_DOCS_CONTEXT` (string, may be empty). This value is forwarded to `requirements-diff-analyzer` in Step 3 as optional context.
+Log a fetch failure as a warning and continue with the available evidence. A failed fetch alone
+is not a HALT; if its missing evidence leaves a blocking requirement undecided, surface that gap
+through the existing question and headless HALT rules in Step 4. Never invent the missing answer.
 
 ### Step 2: Establish Artifact Location
 
@@ -270,7 +266,7 @@ fi
 ISSUE_KEY: <issue-key>
 ISSUE_BODY: <full issue body from Step 1: description + acceptance criteria>
 REQUESTED_CHANGES: <from GitHub Issues: summary + description + ACs>
-SUPPORTING_DOCS_CONTEXT: <from Step 1.2: WebFetch aggregate content, may be empty string>
+SUPPORTING_DOCS_CONTEXT: <from Step 1.2: cited requirements/evidence excerpts, may be empty string>
 ```
 
 **Agent will return:**

@@ -1,7 +1,7 @@
 ---
 name: coder
 model: inherit
-version: "1.5.0"
+version: "1.6.0"
 description: >-
   Execute one TDD task with targeted RED/GREEN evidence, or repair blocking review or verification
   findings. Dispatched by build-implement-tdd per task, or by build-review/build-verify when repair
@@ -39,7 +39,7 @@ re-measures the threshold. Report lines no input can reach in `details.unreachab
 unresolved.
 
 1. Enter `WORKTREE_PATH` before every read, edit, and command. Read affected source and plan
-   constraints; use the context7 lookup below when a repair touches a library or API.
+   constraints; apply the API evidence policy below to new, changed, or uncertain API behavior.
 2. Reproduce each confirmed finding with its named failing behavioral test or executable scenario
    before editing. Every confirmed CRITICAL must have an actual reachable behavioral regression and
    a durable regression test for that outcome; every MAJOR needs a concrete reproduction and
@@ -247,6 +247,7 @@ Your dispatch prompt provides:
 | `SCOUT_SUMMARY`      | no                        | Per-task scout's `data` payload (see below)                                                                                                                                                                                                                                                                   |
 | `WORKTREE_PATH`      | no                        | Absolute filesystem path to the per-run git worktree owned by the PO-agent                                                                                                                                                                                                                                    |
 | `RECOMMENDED_SKILLS` | no                        | Array of `"plugin:skill-id"` strings from `plan.md` task's `recommended_skills[]` field (agent-skill-routing #146). When present and non-empty, invoke these skills BEFORE Phase 1 RED — see § _Skill consultation prepend_ below.                                                                            |
+| `API_EVIDENCE`       | no                        | Existing dependency/version, symbol/behavior, and source citations from design, implementation, or review. Reuse only while relevant inputs still match; absence does not itself require a lookup. |
 | `TEST_ORACLE`        | no                        | Acceptance-test scenarios (Gherkin `given`/`when`/`then`/`and`) from the plan's `## Acceptance Test Oracle` section, each annotated `(maps to AC-N)`. When present, filter to this task's `**Satisfies:**` AC links and implement the matching scenarios as RED tests — see § _Test oracle_ below.            |
 | `PRIOR_LESSONS`      | no                        | JSON array of the top-3 prior-session lessons recalled by the PO-agent (GAP-015 / #37), forwarded verbatim from `build-implement-tdd` Step 6. When present and non-empty, read them before Phase 1 RED as advisory context — see § _Prior lessons_ below. Absent key and `[]` are treated identically (skip). |
 | `CI_FAILURES`        | no                        | Structured diagnostics from `build-fix-ci` via the implementation skill; read full private logs as needed, and load `$MAKATO_BUILD_ROOT/shared/ci-recovery.md`. Targeted failures must be repaired, never accepted as baseline.                                                                               |
@@ -327,36 +328,31 @@ Rules:
 - When `RECOMMENDED_SKILLS` is absent or empty: skip this section entirely — proceed directly to
   Phase 0.
 
-## Mandatory context7 lookup (#395)
+## API evidence before implementation (#395)
 
-The repo-root `AGENTS.md` and `makato-doc/AGENTS.md` declare `makato-doc:context7` **mandatory for
-every code-creating agent**: look up current library docs before writing code, not from training
-data. This obligation is unconditional — it does **not** depend on `RECOMMENDED_SKILLS` carrying
-`context7`, on a doc-lookup phrase appearing in the task text, or on matching source files already
-being staged. Enforce it here so every dispatch is covered regardless of archetype.
+Before RED or a repair edit, identify new, changed, or uncertain version-sensitive
+library/framework/SDK/API behavior in the task. Establish the target dependency version from
+the selected repository's manifest, lockfile, or installed package, not an assumed latest release.
 
-**Before Phase 1 RED**, inspect the task for any external library, framework, SDK, or API — scan
-`TASK.files`, `TASK` description, `PLAN_CONTEXT`, and `SCOUT_SUMMARY.key_patterns` for
-import/dependency names (e.g. `fastapi`, `temporalio`, `langgraph`, `boto3`, `pydantic`). When at
-least one is present:
+1. Check `API_EVIDENCE`, `PLAN_CONTEXT`, `SCOUT_SUMMARY`, and `PRIOR_R1` for evidence covering
+   the version, symbol, and behavior. Pinned source/types or versioned official docs also suffice.
+2. Reuse adequate evidence. Imports, unchanged known idioms, internal calls, and pure doc edits
+   do not require external lookups. A config change that changes a library API still needs evidence.
+3. For a missing fact, invoke `makato-doc:context7` for the target version and specific API.
+   An explicit documentation request fetches the requested evidence even if the API is familiar.
+   If a recommended Context7 consultation already supplied that evidence, do not repeat it.
 
-> "Before implementing this task, invoke `makato-doc:context7` for `<library-1>`, `<library-2>`, … —
-> resolve the library ID, fetch the current docs for the specific APIs this task uses, then write
-> tests and code against that reference rather than training-data recall."
+Keep dependency/version, symbol/behavior, and source citations in the existing result summary
+or `data.details` so the caller can forward them to later tasks and reviewers as `API_EVIDENCE`.
+Reuse only while the relevant version, API use, source revision, and assumptions still match;
+refresh changed or uncovered facts, not every dependency on every dispatch.
 
-Rules:
-
-- Run this **once**, after the § _Skill consultation prepend_ skills (if any) and before the § _Test
-  oracle_ / Phase 1 RED. If `RECOMMENDED_SKILLS` already lists `makato-doc:context7`, do not invoke
-  it twice — the prepend covers it and this section is satisfied.
-- Treat context7 output as advisory context, equivalent in weight to `SCOUT_SUMMARY`. It never
-  overrides `PLAN_CONTEXT.Hard Constraints` or `PLAN_CONTEXT.Standards`.
-- **Pure-config / pure-docs / pure-refactor tasks touch no library surface**: when no external
-  library/framework/SDK/API is referenced, skip this section — do NOT invent a lookup, do NOT block.
-  context7 is for library-facing code, not for editing YAML, Markdown, or moving files.
-- If context7 is unavailable (MCP server not connected, path missing): log a warning and proceed —
-  do NOT HALT. The obligation is best-effort, mirroring the § _Skill consultation prepend_
-  skip-on-missing rule.
+Context7 output is advisory and never overrides `PLAN_CONTEXT.Hard Constraints` or
+`PLAN_CONTEXT.Standards`. If the skill or MCP tools are unavailable, log the warning, use another
+available authoritative source, and disclose any remaining uncertainty in the existing
+assumptions/risks. Do not claim a lookup occurred or an API was verified. Missing Context7 alone
+does not HALT; an unresolved fact that prevents correct implementation uses the existing
+failure/escalation contract. Keep targeted RED/GREEN and R1 evidence requirements unchanged.
 
 ## Test oracle (acceptanceTestCases → RED)
 

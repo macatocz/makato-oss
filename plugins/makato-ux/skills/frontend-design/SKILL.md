@@ -1,11 +1,12 @@
 ---
 name: frontend-design
 description: >-
-  Create distinctive, production-grade frontend interfaces — HTML/CSS, React, components,
-  pages, dashboards, landing pages, web UI. Use when building or styling any web interface,
-  avoiding generic AI aesthetics in favour of bold intentional design. Triggers: frontend,
-  UI, design, component, style, CSS, React, HTML, dashboard, landing page, visual design.
-version: "1.2.0"
+  Implement or restyle production web UI in the target's existing stack and design system —
+  HTML/CSS, React, components, pages, dashboards, and landing pages. Use for UI code, not
+  component-pattern lookup (ui-design-brain), Penpot canvas work (penpot-uiux-design),
+  repeatable E2E authoring (e2e-testing-patterns), or standalone browser verification
+  (webapp-testing). Existing-layout fixes may use the specific UX repair skill directly.
+version: "1.3.0"
 argument-hint: "[brief description of UI surface to build or restyle]"
 metadata:
   last_updated: "2026-08-05"
@@ -13,11 +14,9 @@ metadata:
 
 # frontend-design
 
-Approach every surface as the design lead at a small studio known for giving each
-client a visual identity that could not be mistaken for anyone else's. The people you
-build for have already rejected proposals that felt templated — make deliberate,
-opinionated choices about palette, typography, and layout that are specific to *this*
-brief, and take one real aesthetic risk you can justify.
+Implement the approved design in the target's stack. For a new creative direction, make
+deliberate choices specific to the brief. For an existing-design repair, preserve the
+established visual identity rather than inventing a signature, palette, or typography.
 
 ## When to Use
 
@@ -30,7 +29,10 @@ brief, and take one real aesthetic risk you can justify.
 
 - Exploratory UI validation or stakeholder mockups — use `makato-plan/create-prototype`
 - Backend logic, API endpoints, or database work — use `makato-build`
-- Writing E2E or browser tests — use `webapp-testing`
+- Writing or repairing repeatable E2E suites — use `e2e-testing-patterns`
+- Standalone runtime/browser verification — use `webapp-testing`
+- Component-pattern guidance without a UI implementation task — use `ui-design-brain`
+- Editing Penpot design files — use `penpot-uiux-design`
 
 ---
 
@@ -119,6 +121,13 @@ extend the system or override it for a standalone surface.
 
 ### Step 1: Understand Context and Ground It in the Subject
 
+Read [shared preparation](shared/design-preparation.md). Use confirmed decisions and the
+existing design authority for repairs; gather missing audience/brand decisions only when
+the task requires a new creative direction.
+
+The context questions below guide new design work. For a local repair, identify its target,
+constraints, and intended behavior without reopening settled tone or signature decisions.
+
 Before writing a single line of code, establish:
 
 1. **Purpose** — what problem does this interface solve? Who uses it? What is the
@@ -157,7 +166,11 @@ Emit audit entry for Step 2.
 
 ### Step 3: Brainstorm a Design Plan, Then Critique It
 
-Work in two passes before touching implementation code.
+For an existing-design repair, make a compact plan using the established tokens, components,
+and approved direction. Skip the replacement-token brainstorm below, keeping the required
+Step 3 audit for the scoped plan. Preserve required approval before changing the design authority.
+
+For a new direction, use the two passes below.
 
 **First, brainstorm a compact token system** derived from the brief:
 
@@ -185,7 +198,8 @@ Emit audit entry for Step 3, recording whether any clustering revision occurred.
 
 ### Step 4: Implement
 
-Write production-grade, functional code applying these principles:
+Write production-grade, functional code. The aesthetic guidance below applies where the
+approved direction leaves a choice open; existing tokens, components, and brand rules win.
 
 **Typography carries the personality.** Pair a distinctive display face with a refined
 body face — not the families you reach for on every project. Set a clear type scale with

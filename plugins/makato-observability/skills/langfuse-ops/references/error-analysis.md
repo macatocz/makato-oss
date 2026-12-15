@@ -1,10 +1,12 @@
 # Error Analysis Reference
 
+For an explanation of the method, use only public guidance below. Before inspecting real traces or changing Langfuse state, cross the instance-access guard in SKILL.md. Read access does not authorize annotation queues, score configs, prompt versions, or evaluator creation; confirm the target and proposed writes first.
+
 ## Primary Guide
 
 **Step 1 — Fetch the authoritative guide:**
 
-```
+```text
 https://langfuse.com/guides/cookbook/error-analysis-llm-applications.md
 ```
 
@@ -22,10 +24,7 @@ required (what to fix, how to label, which evaluator to set up).
 
 ## Credentials
 
-Require `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST`
-(pointing to your self-hosted instance, e.g. `http://localhost:3000`).
-If they are not set, ask the user to configure them. Do not ask them to paste
-secret values into chat. Verify connectivity before proceeding.
+For private analysis, require `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and the explicitly selected `LANGFUSE_HOST` (Cloud, self-hosted, or e2e-local). Use `credentials.md` if not already verified for that target. Never ask for secret values in chat. Public method guidance needs no credentials.
 
 ## Annotation Target: OBSERVATION vs TRACE
 
@@ -42,7 +41,7 @@ secret values into chat. Verify connectivity before proceeding.
 
 After creating a queue, give the user a direct link:
 
-```
+```text
 <LANGFUSE_HOST>/project/<projectId>/annotation-queues/<queueId>
 ```
 

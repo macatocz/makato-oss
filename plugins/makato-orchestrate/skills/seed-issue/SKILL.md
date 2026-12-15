@@ -11,7 +11,7 @@ description: >-
   plan materializes (lightweight planning lane).
   Use for any issue that was filed manually — bypassing to-issues — and
   needs to enter the autonomous loop queue.
-version: "1.4.1"
+version: "1.4.2"
 argument-hint: "<ISSUE_NUMBER> [--repo <owner/name>] [--type new-work|change] [--blocked-by N,M,...]"
 allowed-tools: ["Bash", "Task", "Read", "Write"]
 metadata:
@@ -565,10 +565,9 @@ select the operator message and audit reason — they do not change control flow
 
 #### 8.5b — Validate the plan with the deterministic guard
 
-> **MANDATORY:** Before invoking the guard or interpreting its verdicts, load
-> `references/lightweight-lane-smoke-tests.sh` to understand the three routing
-> scenarios (S1 promote / S2 fallback / S3 standard) and four edge-case rules
-> (E1–E4) the guard decision tree must satisfy.
+`references/lightweight-lane-smoke-tests.sh` is a maintenance fixture, not a runtime
+prerequisite. Do not read or run the smoke tests while seeding an issue; run the
+plan-body guard below on every plan-lane attempt, including retries.
 
 Regardless of the agent's R1, run the guard on the file that now exists — the
 guard is the single source of truth for "is this plan promotable", so a

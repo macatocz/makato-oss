@@ -75,17 +75,8 @@ makato-core/
 └── README.md
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- Agent versions: bumped in agent frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves the suite goal, not a single toolkit
 - [ ] Contract changes are backwards-compatible (or MAJOR bump)
 - [ ] Skills are self-contained
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-core): description`

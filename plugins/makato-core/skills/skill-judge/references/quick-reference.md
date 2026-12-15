@@ -1,53 +1,21 @@
 # Skill Evaluation Quick Reference
 
+Use this checklist for the target's actual scope; an inapplicable item does not lower
+the score. Neither a reference directory nor a numbered workflow is required.
+
 ```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│  SKILL EVALUATION QUICK CHECK                                           │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                         │
-│  KNOWLEDGE DELTA (most important):                                      │
-│    [ ] No "What is X" explanations for basic concepts                   │
-│    [ ] No step-by-step tutorials for standard operations                │
-│    [ ] Has decision trees for non-obvious choices                       │
-│    [ ] Has trade-offs only experts would know                           │
-│    [ ] Has edge cases from real-world experience                        │
-│                                                                         │
-│  MINDSET + PROCEDURES:                                                  │
-│    [ ] Transfers thinking patterns (how to think about problems)        │
-│    [ ] Has "Before doing X, ask yourself..." frameworks                 │
-│    [ ] Includes domain-specific procedures Claude wouldn't know         │
-│    [ ] Distinguishes valuable procedures from generic ones              │
-│                                                                         │
-│  ANTI-PATTERNS:                                                         │
-│    [ ] Has explicit NEVER list                                          │
-│    [ ] Anti-patterns are specific, not vague                            │
-│    [ ] Includes WHY (non-obvious reasons)                               │
-│                                                                         │
-│  SPECIFICATION (description is critical!):                              │
-│    [ ] Valid YAML frontmatter                                           │
-│    [ ] name: lowercase, ≤64 chars                                       │
-│    [ ] description answers: WHAT does it do?                            │
-│    [ ] description answers: WHEN should it be used?                     │
-│    [ ] description contains trigger KEYWORDS                            │
-│    [ ] description is specific enough for Agent to know when to use     │
-│                                                                         │
-│  STRUCTURE:                                                             │
-│    [ ] SKILL.md < 500 lines (ideal < 300)                               │
-│    [ ] Heavy content in references/                                     │
-│    [ ] Loading triggers embedded in workflow                            │
-│    [ ] Has "Do NOT Load" for preventing over-loading                    │
-│                                                                         │
-│  FREEDOM:                                                               │
-│    [ ] Creative tasks → High freedom (principles)                       │
-│    [ ] Fragile operations → Low freedom (exact scripts)                 │
-│                                                                         │
-│  USABILITY:                                                             │
-│    [ ] Decision trees for multi-path scenarios                          │
-│    [ ] Working code examples                                            │
-│    [ ] Error handling and fallbacks                                     │
-│    [ ] Edge cases covered                                               │
-│                                                                         │
-└─────────────────────────────────────────────────────────────────────────┘
+SKILL EVALUATION QUICK CHECK
+
+KNOWLEDGE: Guidance changes relevant decisions; familiar basics do not obscure it.
+METHOD: Rules, routing, or workflow fit the task; no invented phases or framework.
+CONTROLS: Material failure modes have specific safeguards and clear consequences.
+SPECIFICATION: Required target fields parse; activation and permissions fit actual use.
+DISCLOSURE: Only needed evidence loads; a self-contained utility needs no references.
+FREEDOM: Judgment stays flexible; fragile operations and state gates stay precise.
+PATTERN: Form fits its function, without a line-count or heading quota.
+USABILITY: Inputs, output, and meaningful failures are clear for the actual consumer.
+STATEFUL WORK: Preserve approvals, HALTs, permissions, retries, logs, and R1/artifact contracts.
+EVIDENCE: Reuse the single evidence pass; distinguish static findings from runtime proof.
 ```
 
 ## Report Template
@@ -99,16 +67,23 @@ Write the report directly as markdown — do not wrap it in a code fence.
 Include the Quick Reference checklist (above) at the end of the report. Copy the checklist
 block verbatim — it already has its own ` ```text ` fence; do NOT wrap it in another code fence.
 
+Keep the Summary fields, D1–D8 rows, maxima, grade bands, and section headings stable.
+Cite line evidence in Notes/findings. Under “Top 3 Improvements”, include at most three
+justified changes; write “None identified” rather than inventing work. Explain scores
+below 80% of that dimension's maximum (including D7's 10-point maximum).
+
 ---
 
 ## Calibration Benchmarks
 
-Use these when assessing knowledge delta — they demonstrate the principles in practice:
+Apply the same maxima to both forms; these are calibration cases, not measured outcomes:
 
-| Skill | Pattern | What it demonstrates |
-| ----- | ------- | -------------------- |
-| [`create-issue`](../../create-issue/SKILL.md) | Process | Fully autonomous — no human gates; description with WHAT + WHEN + KEYWORDS; explicit "When NOT to Use" |
-| [`map-codebase-context`](../../map-codebase-context/SKILL.md) | Tool | Concise body with decision tables; `allowed-tools` declared; description carries trigger keywords and a "Do NOT use" clause |
+| Form | Full-credit evidence | Wrong deduction |
+| ---- | -------------------- | --------------- |
+| Concise read-only utility | Clear input/scope, exact result, relevant exclusions and failure behavior | No phases, philosophy, separate NEVER list, or references |
+| Stateful approval workflow | Correct transitions, scoped approval, resume invalidation, bounded repair, logs and consumed outputs | Necessary state controls make it longer than a utility |
+
+Do not add scaffolding to the utility or remove workflow gates to make their lengths match.
 
 ## The Meta-Question
 

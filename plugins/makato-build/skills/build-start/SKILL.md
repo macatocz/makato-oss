@@ -5,7 +5,7 @@ description: >-
   implementation mode, initializes the build log, and kicks off /build-refine. Use when starting a
   new story build, beginning the makato-build workflow, running build-start on a work item, or
   starting local work without a ticket.
-version: "1.12.0"
+version: "1.12.1"
 argument-hint: "[work-item-key]"
 allowed-tools: [Bash]
 metadata:
@@ -42,10 +42,9 @@ Three non-obvious ordering principles drive this skill's sequencing:
    moment — after git state is verified but before `/build-refine` consumes tokens. This prevents
    the autonomous loop from dispatching a second agent to the same issue concurrently; a clean git
    branch is the authoritative ownership signal, but the board claim is the race guard.
-2. **Canary before commit.** Running the test framework before refinement (Step 2e) catches a red
-   baseline before file targets are committed to `plan.md`. A plan written on a broken foundation is
-   invalid from birth — the TDD RED→GREEN loop cannot distinguish "tests I wrote" from "tests
-   already broken before I started".
+2. **Canary before refinement.** A prepared single-test probe catches framework or test
+   failures before planning. It cannot replace the implementation baseline, which records
+   failure identities for the selected branch and base.
 3. **Board is best-effort; git is hard-stop.** Board update failures never block a build session —
    the branch namespace is the authoritative ownership record. Git state violations always stop — a
    dirty tree or diverged base corrupts the branch diff that `/build-review` uses to judge AC
@@ -287,9 +286,9 @@ of `fields.status.id`, `fields.status.options.in_progress`, `project_node_id`, `
 
 ### Step 2e — Canary test-framework pre-flight
 
-Run a single canary test to verify the test framework is operational before dispatching
-`/build-refine`. This catches a broken baseline early — before planning commits to file targets on a
-red foundation.
+Run one existing unit test before `/build-refine`. `CANARY_PASSED` proves the test
+framework ran that test, not that the whole baseline is green. Keep the implementation
+baseline and final verification gates separate.
 
 **Discover commands** with `gate-scout` (the same agent used by `/build-verify`).
 Pass `REPO_ROOT=$WORKTREE_PATH`, not the main checkout. Read its `setup_command`,

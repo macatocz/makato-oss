@@ -1,9 +1,10 @@
 # SDK Upgrade Reference
 
+First identify the installed/locked SDK version and the requested target. Do not change dependencies or inspect private traces for a documentation-only question. If the user asks for an upgrade without naming a target, agree on one; consult the latest release only when latest is requested or needed to select that target.
+
 ## Migration Docs — Fetch First
 
-**Always** fetch the relevant migration page before making any changes. These
-are the canonical source; do not rely on memory.
+Fetch the migration guidance for the actual source → target versions before changing code. The paths below cover only Python v3 → v4 and JS/TS v4 → v5; their checklists are not instructions to upgrade an already-pinned consumer automatically.
 
 ```bash
 # Python v3 → v4
@@ -19,7 +20,7 @@ Work through each item in order; skip items that do not apply.
 
 ### Both SDKs
 
-- [ ] Update the SDK package to the latest version.
+- [ ] Update the SDK package and lockfile to the agreed target version, not an implicit latest release.
 - [ ] **Audit span filtering:** non-LLM spans (HTTP, DB, queues) no longer export
       by default. If the user relied on them, configure a custom
       `should_export_span` / `shouldExportSpan` filter (see examples below).
@@ -35,8 +36,8 @@ Work through each item in order; skip items that do not apply.
       values ≤ 200 characters.
 - [ ] **Move `release` and `environment`** to env vars:
       `LANGFUSE_RELEASE`, `LANGFUSE_TRACING_ENVIRONMENT`.
-- [ ] **Enable debug logging** during migration (`debug=True` / `LANGFUSE_DEBUG="true"`).
-- [ ] Test trace hierarchies — verify no spans are unexpectedly dropped.
+- [ ] Enable debug logging only in an authorized test environment; avoid exposing private trace payloads.
+- [ ] Test trace hierarchies when runtime verification is authorized. Before connecting/exporting, cross the instance-access guard in SKILL.md; verify no spans are unexpectedly dropped. A public migration review stops at advice/code review and does not require credentials.
 
 ### Python-specific
 

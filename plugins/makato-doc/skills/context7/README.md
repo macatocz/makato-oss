@@ -2,9 +2,12 @@
 
 ## Purpose
 
-Fetches **live, version-specific documentation** for external libraries and frameworks using the Context7 API. Ensures you always get current API patterns instead of potentially outdated training data.
+Fetches **version-specific documentation** for external libraries and frameworks using the
+Context7 API. Use it for explicit documentation requests or a missing API fact in new,
+changed, or uncertain version-sensitive behavior.
 
-**Golden Rule**: Always fetch live docs for external libraries—training data may be outdated.
+Reuse adequate evidence for the target dependency version. Imports, unchanged known calls,
+and pure documentation edits do not by themselves require live retrieval.
 
 ## Quick Start
 
@@ -14,7 +17,7 @@ Invoke via the makato-doc `context7` skill. See `SKILL.md` for full workflow,
 decision trees, anti-patterns, and the MANDATORY trigger for `library-registry.md`.
 
 **Example**:
-```
+```text
 Use context7 to fetch documentation for Drizzle ORM: modular schemas with PostgreSQL
 ```
 
@@ -32,18 +35,16 @@ See `library-registry.md` for the complete list of supported libraries including
 
 ## Workflow
 
-```
-User Query
+```text
+Explicit docs request or missing target-version API fact
     ↓
-Check library-registry.md
-    ├─ Library listed? → load pre-optimized query string
-    └─ Library unlisted? → construct freeform query
+Check library-registry.md only for a listed library
     ↓
-Call resolve-library-id (Context7 MCP)
+Resolve the library ID (or reuse a matching evidenced ID)
     ↓
-Call query-docs with resolved library ID
+Query the target version and symbol
     ↓
-User receives current, actionable docs
+Return dependency/version, symbol/behavior, source citation, or an explicit gap
 ```
 
 ## Files

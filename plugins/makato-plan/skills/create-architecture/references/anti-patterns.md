@@ -17,8 +17,11 @@ WHY: any PRD content copied into design.md creates two canonical sources. When t
 **NEVER approve a design with critical sections still `[PENDING: Q#]`.**
 WHY: security, data model, and component design are the three sections that every downstream story depends on. Approving with a pending auth mechanism means every security story is blocked the moment development starts. Step 9 enforces this gate — it is not advisory.
 
-**NEVER re-run all interview rounds when in Refine mode.**
-WHY: re-interviewing on an update erases the user's existing answers and creates a full replacement instead of a delta. In Refine mode (Step 1.4), enter with the existing design loaded, ask only "what changed", and preserve untouched sections byte-for-byte per `shared/refinement-contract.md`. A refinement that inadvertently reverts a prior decision is harder to detect than a gap in a fresh document.
+**NEVER ask again for current, source-backed decisions solely to complete interview rounds.**
+WHY: re-interviewing can replace established answers with an accidental delta. Ask only
+about missing, contradictory, or evidenced changed concerns. In Refine mode, preserve
+untouched sections byte-for-byte per `shared/refinement-contract.md`; require approval
+for new decisions rather than borrowing a prior approval.
 
-**NEVER downgrade this skill's model to sonnet to save tokens.**
-WHY: the architecture interview drives multi-round synthesis across all three interview rounds plus grill output. Sonnet produces shallower follow-ups and misses coupling concerns that only emerge from connecting answers across rounds. The model selection is governed by AGENTS.md — change it only via a quality experiment.
+**Preserve the project's configured model policy; do not change it merely to shorten a run.**
+WHY: model changes need the project's quality experiment and approval, not an unsupported assumption about model families or prompt length.

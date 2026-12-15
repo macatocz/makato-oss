@@ -1,8 +1,8 @@
 ---
 name: impeccable-frontend-design
-description: Create distinctive, production-grade frontend interfaces with high design quality. Generates creative, polished code that avoids generic AI aesthetics. Use when the user asks to build web components, pages, artifacts, posters, or applications, or when any design skill requires project context.
+description: Establish and implement a distinctive creative direction for new or intentionally redesigned frontend surfaces. Use when a new aesthetic direction is requested or unresolved, not as mandatory preparation for every layout repair. Existing-design fixes use their established design authority; component-pattern lookup belongs to ui-design-brain.
 license: Apache 2.0. Based on Anthropic's frontend-design skill. See NOTICE.md for attribution.
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Target-stack adaptation (makato-ux)
@@ -27,21 +27,20 @@ This skill guides creation of distinctive, production-grade frontend interfaces 
 
 ## Context Gathering Protocol
 
-Design skills produce generic output without project context. You MUST have confirmed design context before doing any design work.
+Use this protocol when the task needs a new creative direction. A local repair with an
+established design authority does not need this workflow or a brand interview.
 
-**Required context** — every design skill needs at minimum:
-- **Target audience**: Who uses this product and in what context?
-- **Use cases**: What jobs are they trying to get done?
-- **Brand personality/tone**: How should the interface feel?
+Confirm the audience, intended use, and visual tone from the approved brief, already-loaded
+instructions, or the target's documented design context. If a relevant `.impeccable.md`
+exists, use it; do not require that file when the decisions are available elsewhere.
 
-Individual skills may require additional context — check the skill's preparation section for specifics.
+Carry forward confirmed decisions. Read only missing relevant context and ask only about
+unresolved or contradictory decisions that block the direction. Code can establish existing
+tokens and patterns, but is not proof of unstated audience or brand intent.
 
-**CRITICAL**: You cannot infer this context by reading the codebase. Code tells you what was built, not who it's for or what it should feel like. Only the creator can provide this context.
-
-**Gathering order:**
-1. **Check current instructions (instant)**: If your loaded instructions already contain a **Design Context** section, proceed immediately.
-2. **Check .impeccable.md (fast)**: If not in instructions, read `.impeccable.md` from the project root. If it exists and contains the required context, proceed.
-3. **Run teach-impeccable (REQUIRED)**: If neither source has context, you MUST run /teach-impeccable NOW before doing anything else. Do NOT skip this step. Do NOT attempt to infer context from the codebase instead.
+Run `teach-impeccable` when these design decisions are missing and need to be established,
+or the user explicitly requests persistent design-context setup. Do not run it solely
+because a local UI fix has no `.impeccable.md`.
 
 ---
 

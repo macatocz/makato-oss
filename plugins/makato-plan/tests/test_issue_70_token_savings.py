@@ -1,6 +1,6 @@
 """
-Tests for issue #70: makato-plan P0 token savings.
-Verifies that all four token-saving mechanisms are present in the correct SKILL.md files.
+Legacy structural checks for issue #70 planning guidance.
+Architecture interviews now load evidence by identified gaps, not fixed rounds.
 """
 
 from pathlib import Path
@@ -40,34 +40,6 @@ class TestContextScoutTokenBudget:
         assert "## Constants" in text
 
 
-class TestLazyLoadArchitecture:
-    """AC-2: create-architecture Step 1.2 lazy-load instruction and per-round load instructions."""
-
-    def test_lazy_load_sentence_present(self):
-        text = CREATE_ARCH.read_text()
-        assert "Do not load their content yet — catalogue file names and types only" in text
-
-    def test_lazy_loading_is_eager_sentence(self):
-        text = CREATE_ARCH.read_text()
-        assert "Conversion is eager; loading is lazy." in text
-
-    def test_round_1_load_instruction_present(self):
-        text = CREATE_ARCH.read_text()
-        assert "Round 1 (System Context)" in text
-
-    def test_round_2_load_instruction_present(self):
-        text = CREATE_ARCH.read_text()
-        assert "Round 2 (Design Decisions)" in text
-
-    def test_round_3_load_instruction_present(self):
-        text = CREATE_ARCH.read_text()
-        assert "Round 3 (Operations)" in text
-
-    def test_reference_folder_no_longer_loads_content(self):
-        text = CREATE_ARCH.read_text()
-        # The old instruction "scan for technical documents" should be replaced
-        # by the lazy catalogue instruction
-        assert "catalogue file names and types only" in text
 
 
 class TestPreAmigosCompression:

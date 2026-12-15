@@ -312,7 +312,7 @@ jobs:
           if ! printf '%s\n' "$PR_TITLE" | grep -qE '^(feat|fix|docs|refactor|test|chore|ci|build|perf|style|revert)(\([a-z0-9-]+\))?: .+$'; then
             echo "::error::PR title must follow conventional commits: type(scope): description  OR  type: description"
             echo "  Types: feat, fix, docs, refactor, test, chore, ci, build, perf, style, revert"
-            echo "  Scope: plugin name for plugin-scoped changes; omitted for repo-wide changes (AGENTS.md § Cross-cutting changes)"
+            echo "  Scope: plugin name for plugin-scoped changes; omitted for repo-wide changes (README.md § Contributing)"
             echo "  Got: $PR_TITLE"
             exit 1
           fi

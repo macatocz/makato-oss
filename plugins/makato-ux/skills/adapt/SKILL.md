@@ -3,7 +3,7 @@ name: adapt
 description: Adapt designs to work across different screen sizes, devices, contexts, or platforms. Implements breakpoints, fluid layouts, and touch targets. Use when the user mentions responsive design, mobile layouts, breakpoints, viewport adaptation, or cross-device compatibility.
 user-invocable: true
 argument-hint: "[target] [context (mobile, tablet, print...)]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 ## Audit Emission (MANDATORY)
 
@@ -19,7 +19,8 @@ Adapt existing designs to work effectively across different contexts - different
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first. Additionally gather: target platforms/devices and usage contexts.
+Read [shared preparation](shared/design-preparation.md); reuse the existing design authority
+for a repair. Identify the target platforms/devices and usage contexts before choosing checks.
 
 ---
 
@@ -197,7 +198,8 @@ Choose appropriate breakpoints:
 - Persistent side navigation on desktop
 - Breadcrumbs on smaller screens for context
 
-**IMPORTANT**: Test on real devices, not just browser DevTools. Device emulation is helpful but not perfect.
+For changed device-specific behavior, verify on the affected supported devices. Emulation is
+useful but does not prove hardware, OS, or input behavior; report unavailable device evidence.
 
 **NEVER**:
 
@@ -211,14 +213,15 @@ Choose appropriate breakpoints:
 
 ## Verify Adaptations
 
-Test thoroughly across contexts:
+Choose checks from the target's supported matrix and the adaptation's actual risks:
 
-- **Real devices**: Test on actual phones, tablets, desktops
-- **Different orientations**: Portrait and landscape
-- **Different browsers**: Safari, Chrome, Firefox, Edge
-- **Different OS**: iOS, Android, Windows, macOS
-- **Different input methods**: Touch, mouse, keyboard
-- **Edge cases**: Very small screens (320px), very large screens (4K)
-- **Slow connections**: Test on throttled network
-
-Remember: You're a cross-platform design expert. Make experiences that feel native to each context while maintaining brand and functionality consistency. Adapt intentionally, test thoroughly.
+- Exercise the changed context and relevant responsive boundaries, including the source
+  layout and shared consumers that could regress.
+- Cover affected orientations and input methods; retain keyboard navigation, visible focus,
+  and contrast checks from shared preparation.
+- Check the supported browsers/OS involved in the change. Include narrow/wide extremes or
+  throttled networks when the adaptation affects them, not as an automatic platform sweep.
+- Use the full supported device/browser matrix when coverage itself is the task or the
+  repository requires it.
+- Record browser/device, viewport, state, and result. Refresh changed or uncovered cases
+  after repairs; distinguish real-device evidence, emulation, and unverified cases.

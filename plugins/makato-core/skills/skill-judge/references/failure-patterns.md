@@ -1,5 +1,8 @@
 # Common Failure Patterns
 
+Consult a pattern when observed evidence leaves its cause or remedy unclear. These are
+diagnostic examples, not mandatory tests or a section inventory for every skill.
+
 ## Pattern 1: The Tutorial
 
 ```text
@@ -12,28 +15,28 @@ Fix: Claude already knows this. Delete all basic explanations.
 ## Pattern 2: The Dump
 
 ```text
-Symptom: SKILL.md is 800+ lines with everything included
-Root cause: No progressive disclosure design
-Fix: Core routing and decision trees in SKILL.md (<300 lines ideal)
-     Detailed content in references/, loaded on-demand
+Symptom: Unrelated or repeated detail obscures the task and loads on paths that do not need it
+Root cause: No operation-specific evidence routing
+Fix: Keep shared constraints inline; load detail only for the operation needing it.
+     Length alone is not the defect; preserve necessary state and safety contracts.
 ```
 
 ## Pattern 3: The Orphan References
 
 ```text
-Symptom: References directory exists but files are never loaded
-Root cause: No explicit loading triggers
-Fix: Add "MANDATORY - READ ENTIRE FILE" at workflow decision points
-     Add "Do NOT Load" to prevent over-loading
+Symptom: References have no meaningful use condition, or all paths load every reference
+Root cause: Files were split without deciding what evidence each operation needs
+Fix: Name the operation/evidence gap that needs the reference and the paths that skip it.
+     A self-contained skill needs no references; archive-only provenance may have its own trigger.
 ```
 
 ## Pattern 4: The Checkbox Procedure
 
 ```text
-Symptom: Step 1, Step 2, Step 3... mechanical procedures
-Root cause: Author thinks in procedures, not thinking frameworks
-Fix: Transform into "Before doing X, ask yourself..."
-     Focus on decision principles, not operation sequences
+Symptom: Mechanical steps add no decision, required ordering, or validation
+Root cause: A numbered workflow is being imposed on a bounded rule or utility
+Fix: Use concise rules or routing where sufficient.
+     Keep ordered procedures when state, dependencies, permissions, or output correctness need them.
 ```
 
 ## Pattern 5: The Vague Warning
@@ -71,10 +74,10 @@ Fix: Move all triggering information to description field
 ## Pattern 8: The Over-Engineered
 
 ```text
-Symptom: README.md, CHANGELOG.md, INSTALLATION_GUIDE.md, CONTRIBUTING.md
-Root cause: Treating Skill like a software project
-Fix: Delete all auxiliary files. Only include what Agent needs for the task.
-     No documentation about the Skill itself.
+Symptom: Auxiliary files or headings serve no consumer or operation
+Root cause: Treating every skill as a large software project
+Fix: Remove unused scaffolding, not approved plan records or required contracts.
+     Do not create a replacement reference for content that can simply be deleted.
 ```
 
 ## Pattern 9: The Freedom Mismatch
@@ -82,8 +85,8 @@ Fix: Delete all auxiliary files. Only include what Agent needs for the task.
 ```text
 Symptom: Rigid scripts for creative tasks, vague guidance for fragile operations
 Root cause: Not considering task fragility
-Fix: High freedom for creative (principles, not steps)
-     Low freedom for fragile (exact scripts, no parameters)
+Fix: High freedom for creative judgment; precise operations and gates for fragile work.
+     Retain required parameters and state/approval contracts.
 ```
 
 ## Pattern 10: The Unstable Path
@@ -99,19 +102,12 @@ Fix: Use `git rev-parse --show-toplevel` instead of `pwd` for repo-stable paths
 ## Pattern 11: The Repeat Questioner
 
 ```text
-Symptom: Skill asks the same preference every invocation (e.g. "Quick or Full?")
-Check: If the user answered this question once, would they answer the same
-       way next time? If yes, the skill should persist it — not re-ask.
-Root cause: No distinction between session-scoped and durable preferences
-Fix: Classify each question's answer by scope before asking:
-     - Session: changes per invocation → ask every time
-     - Project: same within a repo, differs across repos → project memory
-     - User: same everywhere → ~/.config/claude-skills/<skill_name>/settings.json
-Signal: If the "right" setting would be the same for every user, the skill's
-        defaults are wrong — update the skill, don't add a settings file.
-        Settings in the skill's own directory (~/.claude/skills/<name>/) are
-        this smell: they indicate the skill should change its defaults, not
-        that it needs runtime configuration.
+Symptom: Re-asks an answer already established by current evidence
+Check: Is there a contradiction, stale input, or evidenced scope change?
+Root cause: Session questions, durable facts, and scoped approvals are conflated
+Fix: Carry current facts forward; ask only about uncovered or changed decisions.
+     Persist only what a real cross-session contract needs. Never turn a one-time approval
+     into blanket permission for another action.
 ```
 
 ## Pattern 12: The Copy-Paste Integration

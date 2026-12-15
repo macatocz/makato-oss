@@ -65,7 +65,7 @@ plugins/makato-ux/
 ├── .claude-plugin/
 │   └── plugin.json
 ├── .mcp.json               # Playwright MCP — enables browser-driven testing
-├── shared/                 # empty — add shared references (design tokens, test patterns) here when needed
+├── shared/                 # Design preparation and point-of-use references
 ├── skills/
 │   ├── e2e-testing-patterns/   # Playwright end-to-end patterns
 │   ├── frontend-design/        # Visual design guidance + production UI patterns
@@ -77,16 +77,8 @@ plugins/makato-ux/
 └── README.md
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves the plugin goal: "create or refine the production UI layer"
 - [ ] Skills are self-contained (no `../` paths)
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-ux): description`
 - [ ] Playwright MCP dependency documented if skill uses browser testing

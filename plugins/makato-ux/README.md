@@ -27,7 +27,7 @@ specialists, so a single session can take built code to a shippable interface.
 
 ## Workflow
 
-```
+```text
 makato-plan artifacts          makato-build artifacts
 (prototype.html, ux.md)  ───►  (working code, prd.md, design.md)
                                         │
@@ -53,7 +53,7 @@ makato-plan artifacts          makato-build artifacts
                           │      snapshots, pass/    │
                           │      fail summary        │
                           └────────────┬────────────┘
-                                       │ formalize test coverage:
+                                       │ if repeatable coverage is needed:
                                        ▼
                           ┌─────────────────────────┐
                           │  e2e-testing-patterns    │
@@ -68,17 +68,25 @@ makato-plan artifacts          makato-build artifacts
 
 **Phase summaries:**
 
-- `frontend-design`: Spec artifacts + design tokens → production UI code (HTML/CSS/React), WCAG AA compliant, responsive.
-- `webapp-testing`: Running dev server URL → verified screenshots, DOM inspection, functional pass/fail report.
-- `e2e-testing-patterns`: App URL + test scenarios → Playwright test suite with POM, fixtures, and CI-ready config.
+- `frontend-design`: Approved brief + existing design tokens → production UI code.
+- `webapp-testing`: Running app + affected flows/states → browser verification evidence.
+- `e2e-testing-patterns`: Scenarios + test repository → repeatable Playwright tests; not a mandatory extra browser session.
+
+For an existing-layout fix, use the relevant repair skill (`arrange`, `adapt`, `normalize`,
+or `polish`) with the existing design authority. Use
+[`ui-design-brain`](skills/ui-design-brain/SKILL.md) only for the chosen component's pattern,
+[`impeccable-frontend-design`](skills/impeccable-frontend-design/SKILL.md) for a new creative
+direction, and [`penpot-uiux-design`](skills/penpot-uiux-design/SKILL.md) only for Penpot work.
+Runtime checks for UI changes still cover affected keyboard behavior, focus, contrast,
+states, and supported layouts; report unavailable evidence.
 
 ## Skills
 
 | Skill | Description | Input | Output | Version |
 |-------|-------------|-------|--------|---------|
-| [`frontend-design`](skills/frontend-design/SKILL.md) | Create distinctive, production-grade frontend interfaces — HTML/CSS, React, components, pages, dashboards, landing pages, web UI. Avoids generic AI aesthetics in favour of bold intentional design with design token discovery and WCAG AA validation. (interactive) | Spec artifacts (`prd.md`, `design.md`), design system tokens from existing codebase, and the UI requirements or redesign target | Production HTML/CSS/React code with design tokens applied, WCAG AA compliant, responsive across mobile/tablet/desktop breakpoints | 1.0.0 |
-| [`e2e-testing-patterns`](skills/e2e-testing-patterns/SKILL.md) | Build reliable Playwright E2E test suites using Page Object Model, fixtures, waiting strategies, network mocking, and accessibility testing. Use when implementing or debugging end-to-end tests for a production UI. (interactive) | Target app URL and test scenarios (user journeys, flows, accessibility requirements to cover) | Playwright test suite with Page Object Model classes, fixtures, CI-ready `playwright.config.ts`, and axe accessibility checks | 1.0.0 |
-| [`webapp-testing`](skills/webapp-testing/SKILL.md) | Test and verify local web applications using the Playwright MCP browser — screenshots, DOM inspection, console logs, functional checks, and UI debugging. Use when verifying a UI change works or debugging frontend behaviour. (interactive) | Running local dev server URL (e.g. `localhost:3000`) and the UI state or flow to verify | Verification report with screenshots, accessibility snapshots, console log findings, and pass/fail summary of tested flows | 1.0.0 |
+| [`frontend-design`](skills/frontend-design/SKILL.md) | Implement or restyle production UI in the existing stack and design system. | Approved brief, tokens, existing code | Production UI code and scoped runtime evidence | 1.3.0 |
+| [`e2e-testing-patterns`](skills/e2e-testing-patterns/SKILL.md) | Author or repair repeatable Playwright suites, fixtures, and CI configuration. | Test scenarios and test repository | Repeatable E2E coverage and test results | 1.2.0 |
+| [`webapp-testing`](skills/webapp-testing/SKILL.md) | Verify or debug a running app through the browser; does not author suites. | Running app URL and affected flows/states | Tested scope, evidence, failures, and unavailable checks | 1.3.0 |
 
 ## Notable Governance Files
 
@@ -102,7 +110,7 @@ makato-plan artifacts          makato-build artifacts
 
 | Server | Purpose | Required |
 |--------|---------|----------|
-| `playwright` | Browser-based UI testing and interaction — used by `webapp-testing` and `e2e-testing-patterns` to navigate, screenshot, inspect DOM, and interact with running web apps | Yes |
+| `playwright` | Interactive browser verification through `webapp-testing` | For MCP-driven runtime checks; E2E suite authoring uses the project's Playwright test runner |
 
 Install the Playwright MCP server before using any skill that drives a browser:
 

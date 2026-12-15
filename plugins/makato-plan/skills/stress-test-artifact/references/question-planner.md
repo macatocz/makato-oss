@@ -1,9 +1,8 @@
 # Question Planner
 
-Pre-planning reference for `stress-test-artifact`. Before starting the grill, load this
-file and select a lens rotation plan that matches the target artifact type. The lenses
-structure which angles to probe in each question group, ensuring the session covers
-all four perspectives without drifting into a single dimension.
+Use this reference when an identified material risk needs another questioning angle.
+Choose only the lens that can expose missing evidence; there is no rotation schedule,
+required opening sequence, or question count. Skip lenses whose evidence is already clear.
 
 ---
 
@@ -25,9 +24,9 @@ makes claims about what users experience, who benefits, or how users will behave
 
 ### Tech Lens
 
-Probes technical feasibility, dependencies, and architectural risk. Use when the artifact
-references system boundaries, integration points, performance constraints, or implementation
-choices.
+Probes technical feasibility, dependencies, and architectural risk in design/spec work.
+In PRD/brainstorm work, ask only about user-visible consequences; park implementation
+choices for architecture even when a technical lens suggested the concern.
 
 **Example question prompts:**
 - What external systems or services does this depend on, and what happens if they are unavailable?
@@ -66,55 +65,16 @@ Use when the artifact makes claims about business outcomes, prioritization, or R
 
 ---
 
-## Lens Rotation Rules
+## Selecting a Useful Lens
 
-Rotate lenses across question groups (typically Q1–Q4 per group) to prevent the session
-from narrowing prematurely. Apply the rotation plan that matches the artifact being grilled.
+| Unresolved evidence | Useful lens |
+| ------------------- | ----------- |
+| Actor, outcome, or friction contradicts another artifact | User |
+| Service boundary, integration, or feasibility is unsupported in a design/spec | Tech |
+| An assumption could cause material harm or block a downstream commitment | Risk |
+| Value, scope, success criteria, or stakeholder authority is unclear | Business |
 
-### Rotation Plan A — PRD / Brainstorm (business-first)
-
-Artifact is early-stage: scope, user outcomes, and success criteria are the primary risk.
-
-| Group | Opening lens | Follow-up lenses |
-|-------|-------------|------------------|
-| Q1–Q4 | Business | User → Risk |
-| Q5–Q8 | User | Business → Risk |
-| Q9–Q12 | Risk | User → Business |
-| Q13+ | Tech | Risk → Business |
-
-### Rotation Plan B — Design / Architecture (tech-first)
-
-Artifact is mid-stage: feasibility, boundaries, and failure modes are the primary risk.
-
-| Group | Opening lens | Follow-up lenses |
-|-------|-------------|------------------|
-| Q1–Q4 | Tech | Risk → User |
-| Q5–Q8 | Risk | Tech → Business |
-| Q9–Q12 | User | Business → Risk |
-| Q13+ | Business | User → Tech |
-
-### Rotation Plan C — Spec / Story (balanced)
-
-Artifact is late-stage: specificity, edge cases, and testability are the primary risk.
-
-| Group | Opening lens | Follow-up lenses |
-|-------|-------------|------------------|
-| Q1–Q4 | User | Tech → Risk |
-| Q5–Q8 | Risk | Business → User |
-| Q9–Q12 | Business | Tech → User |
-| Q13+ | Tech | Risk → Business |
-
----
-
-## Selecting a Plan
-
-| Grill target | Recommended plan |
-|-------------|-----------------|
-| `brainstorm.md` | A — PRD / Brainstorm |
-| `prd.md` | A — PRD / Brainstorm |
-| `design.md` | B — Design / Architecture |
-| `spec.md` | C — Spec / Story |
-| Individual story | C — Spec / Story |
-
-When in doubt, use Plan C — it covers all lenses evenly and degrades gracefully
-for targets that blend PRD and design concerns.
+Use one concrete scenario and one recommended answer per Q#. Continue on a dependent
+question only if it can change that decision. Once the material risk is decided (D#)
+or explicitly parked (Q#, `[T]` for a deferral), choose the next unresolved risk.
+Stop when none remains; broad coverage does not require asking every example above.

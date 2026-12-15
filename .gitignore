@@ -339,6 +339,10 @@ outputs/
 extras/
 # >>> claude-plugin:general:gitignore:end <<<
 
+# The suite owns its root guide and native harness alias.
+!/AGENTS.md
+!/CLAUDE.md
+
 # Playwright MCP session artifacts
 .playwright-mcp/
 

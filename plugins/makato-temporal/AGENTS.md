@@ -68,15 +68,7 @@ makato-temporal/
             └── integrations.md  # third-party integration catalog
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves the plugin goal
 - [ ] Skills are self-contained
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-temporal): description`

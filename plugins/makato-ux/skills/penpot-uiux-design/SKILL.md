@@ -1,17 +1,12 @@
 ---
 name: penpot-uiux-design
 description: >-
-  Comprehensive guide for creating professional UI/UX designs in Penpot using
-  MCP tools. Use this skill when: (1) Creating new UI/UX designs for web,
-  mobile, or desktop applications, (2) Building design systems with components
-  and tokens, (3) Designing dashboards, forms, navigation, or landing pages,
-  (4) Applying accessibility standards and best practices, (5) Following
-  platform guidelines (iOS, Android, Material Design), (6) Reviewing or
-  improving existing Penpot designs for usability. Triggers: "design a UI",
-  "create interface", "build layout", "design dashboard", "create form",
-  "design landing page", "make it accessible", "design system",
-  "component library".
-version: 1.2.0
+  Inspect, create, or refine designs in a Penpot file using Penpot MCP tools —
+  boards, components, tokens, layout, and accessibility annotations. Use only for
+  Penpot canvas/artifact work or Penpot MCP setup. Generic UI implementation,
+  component-pattern questions, and browser/runtime verification belong to
+  frontend-design, ui-design-brain, and webapp-testing respectively.
+version: 1.3.0
 mcp_server: penpot
 allowed-tools:
   - mcp__penpot__execute_code
@@ -25,6 +20,10 @@ metadata:
 # Penpot UI/UX Design Guide
 
 Create professional, user-centered designs in Penpot using the Penpot MCP server.
+
+Use this workflow only for Penpot work. Establish the intended file/page and operation
+before connecting or making changes; reuse an explicit target rather than asking again.
+If the active file is not the intended target, resolve that mismatch before mutation.
 
 ## Available MCP Tools
 
@@ -139,9 +138,11 @@ they are not written to the project source tree.
 
 **Before creating designs, determine the design system source.**
 
-Use `AskUserQuestion` with these options:
+Use already-provided tokens or discovered patterns when they settle the source. Ask only
+when the source is missing or conflicting; do not repeat a settled choice. When needed,
+use `AskUserQuestion` with these options:
 
-```
+```text
 Q: Do you have a design system or brand guidelines to follow?
 
 Options:
@@ -256,13 +257,17 @@ newBoard.resize(375, 812);
 
 ## Validating Designs
 
+Exports verify the Penpot canvas, not production runtime behavior. A claim about implemented
+UI still needs browser verification (including affected keyboard/focus/contrast checks)
+through `webapp-testing` or the repository's required checks.
+
 Use these validation approaches with `mcp__penpot__execute_code`:
 
 | Check | Method |
 | ----- | ------ |
 | Elements outside bounds | `penpotUtils.analyzeDescendants()` with `isContainedIn()` |
 | Text too small (<12px) | `penpotUtils.findShapes()` filtering by `fontSize` |
-| Missing contrast | Call `mcp__penpot__export_shape` and visually inspect |
+| Contrast | Measure ratios from the affected foreground/background colors; export for visual context |
 | Hierarchy structure | `penpotUtils.shapeStructure()` to review nesting |
 
 MANDATORY: load `references/accessibility.md` when the user asks about contrast ratios, WCAG compliance,

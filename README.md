@@ -400,35 +400,28 @@ to move a live deployment to another instance use the `sagibeast-migrate-instanc
 
 ## Contributing
 
-This repo is a monorepo of Claude Code plugins. Each plugin under `plugins/` owns its own
-`AGENTS.md` with the rules that govern its surface — read that file first before editing anything
-under `plugins/<name>/`.
+Start with the checked-in [contributor guide](AGENTS.md) and the corresponding
+`plugins/<name>/AGENTS.md` for the plugin you edit. `CLAUDE.md` points to the same
+root guide for Claude Code. Neither file needs to be generated.
 
-A repo-root routing index is generated on demand from each plugin's `AGENTS.md`. It lives at the
-repo root as `AGENTS.md` / `CLAUDE.md` and is intentionally gitignored — the file is a
-per-checkout local artefact, not part of the plugin distribution.
+If you still have a local root guide from before this change, save it outside
+the checkout before updating. Keep personal rules in your harness's local
+configuration rather than editing the shared guide. Remove any local
+SessionStart hook that calls the old `scripts/regenerate-agents.sh`.
+
+Install the project's Python development dependencies and Git hooks:
 
 ```bash
-./scripts/regenerate-agents.sh
+uv sync --group dev
+pre-commit install
 ```
 
-Run after adding or removing a plugin. The output is idempotent — re-running produces
-byte-identical content unless a plugin's `AGENTS.md` or `plugin.json` description changed.
-
-To have it run on every Claude Code SessionStart, add a hook to your own
-`.claude/settings.local.json` (gitignored, so it stays your personal preference and does not
-impose on other contributors):
-
-```jsonc
-{
-  "hooks": {
-    "SessionStart": [
-      {"hooks": [{"type": "command",
-                  "command": "${CLAUDE_PROJECT_DIR}/scripts/regenerate-agents.sh"}]}
-    ]
-  }
-}
-```
+Run the relevant checks for the plugin you change. When preparing a PR, use the
+[PR template](.github/PULL_REQUEST_TEMPLATE.md), an appropriately scoped conventional
+title (`type(makato-<plugin>): description`, or omit the scope for a suite-wide change),
+and a changelog entry in the affected plugin. Bump changed skill or agent frontmatter
+versions as required; release-please owns plugin releases and Git tags, not a `version`
+field in `plugin.json`.
 
 ### Release automation
 

@@ -8,10 +8,10 @@ description: >-
   traces, debug llm pipeline. NOT for wiring instrumentation (use
   langfuse-instrument) and NOT for enrichment-field setup (use
   langfuse-enrich).
-version: "1.0.1"
+version: "1.0.2"
 metadata:
   authors: ["makato-observability"]
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-15"
 allowed-tools:
   - "WebFetch(domain:langfuse.com)"
   - "Bash(curl *langfuse.com/*)"
@@ -33,26 +33,18 @@ allowed-tools:
 
 # langfuse-ops
 
-## When to Use
-
-Use when you need to **read** Langfuse data, **look up** Langfuse documentation, **analyze** errors in a traced pipeline, **calibrate** judge scores, **gate** CI/CD experiment decisions, **upgrade** the Langfuse SDK, or **debug** a production LLM pipeline via trace queries.
-
-**Do NOT use when:**
-
-- The goal is to wire OTel instrumentation into a LangGraph agent — use `langfuse-instrument`.
-- The goal is to configure enrichment fields (session tagging, project metadata) — use `langfuse-enrich`.
-- The goal is infrastructure provisioning (Docker Compose bring-up, Helm chart install). This skill reads and queries; it does not provision.
+Use `langfuse-instrument` for OTel wiring and `langfuse-enrich` for enrichment setup.
+Infrastructure provisioning is out of scope.
 
 ## Core Principles
 
-1. **Documentation-first.** Never implement Langfuse code from training-data memory — fetch current docs at point of need using the workflow in `@references/docs-lookup.md`. API shapes and defaults change across SDK versions.
-2. **CLI for data access.** Prefer `npx langfuse-cli` (or `bunx langfuse-cli`) for listing, getting, and introspecting Langfuse objects over hand-rolled REST calls. Use raw `curl` only when the CLI does not cover the operation.
-3. **Self-hosted / local only.** `LANGFUSE_HOST` is the primary env var. Example: `http://localhost:3000`. Never default to or suggest a specific remote host as a fallback.
-4. **Latest SDK version.** Before advising on any SDK call, verify the current version via the Langfuse changelog or the package registry. Do not rely on training-data version numbers.
+- Use the consumer's installed/locked SDK and matching source/types/docs for new, changed, or uncertain APIs; fetch missing evidence via `@references/docs-lookup.md`. Fetch explicit docs requests. Latest is not the default; agree on an upgrade target only when requested.
+- Prefer installed/pinned `langfuse-cli` for object queries; use `curl` for gaps. No implicit tool installation or upgrade.
+- Default to read-only. Annotation queues, scores, experiments, prompt publication, secrets, and workflow triggers require authorization for the selected target/operation. Drafting code or reading data does not authorize writes.
 
 ## Workflow
 
-### Step 0 — Credentials
+### Step 0 — Start audit
 
 Emit a session-start audit entry before any other action:
 
@@ -60,19 +52,9 @@ Emit a session-start audit entry before any other action:
 {"ts":"<ISO8601>","skill":"langfuse-ops","step":"session","status":"start","data":{"triggered_by":"<request-signal>"}}
 ```
 
-Load `@references/credentials.md`.
-
-Verify that the following three env vars are set in the operator's shell before running any CLI or API command:
-
-- `LANGFUSE_HOST` — base URL of the Langfuse instance (required, primary).
-- `LANGFUSE_PUBLIC_KEY` — project public key (required).
-- `LANGFUSE_SECRET_KEY` — project secret key (required).
-
-NEVER ask the operator to paste key values into the chat. Run the connectivity check from `credentials.md` to confirm they are wired correctly. If any var is absent, halt and point the operator at `credentials.md` § *Where credentials come from*.
-
 ### Step 1 — Detect use case autonomously
 
-Read the triggering request and route without asking if the signal is clear. Apply the **first** matching row and load exactly **one** reference — do NOT load multiple references speculatively or pre-emptively:
+Use the first clear matching row; load only its primary task reference. If ambiguous, use `AskUserQuestion` with the seven task choices below. Load credentials additionally only for instance access.
 
 | Signal words in the request | Reference to load |
 |---|---|
@@ -84,23 +66,17 @@ Read the triggering request and route without asking if the signal is clear. App
 | cli, query, traces, list, get, read, dataset, session | `@references/cli.md` |
 | feedback, wrong guidance, skill bug, incorrect step | `@references/skill-feedback.md` |
 
-**Do NOT load** any reference that does not match the current task. Do NOT load `credentials.md` again here — it was already loaded in Step 0.
+### Step 2 — Select access boundary before execution
 
-If no row matches clearly, or two rows match with equal weight, use `AskUserQuestion` as the declared fallback only:
+- **Public docs / local review:** no credentials, credential-store reads, `credentials.md`, CLI/auth/connectivity probes, or private-data inspection.
+- **Instance access:** before private queries, trace/dataset inspection, runtime verification, or mutations, load `@references/credentials.md`. Confirm Cloud/self-hosted/e2e-local host and project; require `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and authenticated connectivity without exposing keys. Missing credentials halt that operation, not public guidance. Never choose a fallback host/region.
+- GitHub submissions/secret changes use their own target/auth checks only when authorized; they need Langfuse auth only if accessing Langfuse.
 
-> **"Which task do you need help with?"**
->
-> 1. Error analysis — diagnose failed or slow traces
-> 2. SDK upgrade — safely upgrade the Langfuse SDK
-> 3. CI/CD — use trace scores as experiment gates
-> 4. Docs lookup — fetch and interpret Langfuse documentation
-> 5. Judge calibration — review or tune scorer quality
-> 6. CLI / data access — query traces, sessions, datasets
-> 7. Skill feedback — report incorrect guidance in this skill
+Cross the instance guard only when needed, including a public task that later needs private data.
 
-### Step 2 — Execute routed reference workflow
+### Step 3 — Execute routed reference workflow
 
-Follow the numbered steps in the loaded reference file. If the reference requires credentials not yet verified, return to Step 0 before proceeding.
+Follow the selected reference within that boundary. Reuse auth only for the unchanged host/project/credentials; recheck after relevant changes or authentication failure.
 
 After the routed-reference workflow completes, emit one JSONL audit entry for the operation executed:
 

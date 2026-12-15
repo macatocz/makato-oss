@@ -1,8 +1,8 @@
 ---
 name: ui-design-brain
-description: Generate production-grade UI using real component patterns and best practices from 60+ documented interface components. Use when the user asks to build web interfaces, pages, dashboards, forms, navigation, or any UI — ensures modern, minimal, SaaS-quality output grounded in design system conventions rather than generic AI patterns.
+description: Look up interaction, accessibility, and layout patterns for a chosen UI component from the 60+ component catalog. Use for component-pattern questions or missing pattern guidance during implementation; read only relevant entries. Not a general frontend, branding, Penpot, or browser-verification workflow.
 license: Complete terms in LICENSE.txt
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 # UI Design Brain
@@ -27,20 +27,26 @@ these are not written to the project source tree:
 
 This skill provides a curated knowledge base of 60+ UI component patterns sourced from [component.gallery](https://component.gallery) and enriched with best practices, layout guidance, and usage rules. It replaces generic guessing with real design-system knowledge when generating interfaces.
 
-**Before writing any UI code**, consult this skill to select the right components and follow their best practices. Read [components.md](components.md) for the full reference.
+Consult this catalog when the chosen component's behavior or pattern needs guidance.
+Use the [contents](components.md#contents) to locate its name or alias, then read only that
+entry and directly relevant companion entries. Do not load the full catalog before every UI edit.
 
 ## When to Use This Skill
 
-Apply whenever the user asks to build, design, or generate:
-- Web pages, landing pages, marketing sites
-- SaaS dashboards, admin panels, settings pages
-- Forms, data tables, navigation structures
-- Modals, drawers, popovers, or overlay patterns
-- Any React, HTML/CSS, or Tailwind UI component
+Apply when selecting or specifying patterns for components such as:
+
+- Forms, inputs, data tables, and navigation
+- Modals, drawers, popovers, and other overlays
+- Feedback, loading, empty, and error states
+
+Use `frontend-design` for the overall production-UI implementation, `penpot-uiux-design`
+for Penpot files, and `webapp-testing` for runtime verification. An existing component
+implementation with adequate guidance does not need another catalog lookup.
 
 ## Design Philosophy
 
-Every generated interface should feel **modern, minimal, and production-ready** — not like a template.
+The target's approved design system and direction take precedence over catalog style advice.
+Preserve its identity; the principles below guide choices the project has left open.
 
 ### Core Principles
 
@@ -63,7 +69,8 @@ The output should match what you'd expect from a senior product designer at a to
 
 ### Step 1 — Identify Components
 
-Read the user's request and determine which UI components are needed. Reference [components.md](components.md) to find each component by name or alias.
+Identify the component whose pattern is unresolved. Find its name/alias in the
+[contents](components.md#contents), then read that component's section rather than the whole file.
 
 Common mappings:
 - "navigation" → Header, Navigation, Breadcrumbs, Tabs
@@ -101,31 +108,42 @@ For each component in the interface, follow its best practices from the referenc
 - Validation: inline on blur, not on every keystroke
 - Disabled elements: visually distinct but still readable
 
-### Step 3 — Choose a Design Direction
+### Step 3 — Respect or Choose a Design Direction
 
-Select the style preset that best matches the user's intent, or ask if unclear:
+Reuse the existing direction. Only choose a style when the user requested one or new creative
+direction is in scope; use `impeccable-frontend-design` for missing direction and brand discovery
+only for unresolved decisions. The following remain distinct options, not automatic defaults:
 
-**Modern SaaS** (default)
+For a pattern-only question, report the selected pattern and its relevant interaction,
+accessibility, and layout rules, then stop; no brand interview or code generation is needed.
+Continue to code only when implementation is part of the task.
+
+#### Modern SaaS
+
 - Neutral palette, one strong accent
 - 8 px grid, generous white space
 - Clean, professional, spacious
 
-**Apple-level Minimal**
+#### Apple-level Minimal
+
 - Near-monochrome, warm grays
 - Large type hierarchy, tight tracking on display text
 - Abundant white space, micro-interactions (150–250 ms ease-out)
 
-**Enterprise / Corporate**
+#### Enterprise / Corporate
+
 - Information-dense, well-defined regions
 - Compact spacing scale (4/8/12/16/24 px)
 - Robust form handling, fully keyboard-navigable
 
-**Creative / Portfolio**
+#### Creative / Portfolio
+
 - Bold, expressive, strong visual personality
 - Asymmetric layouts, dramatic scale contrast
 - Editorial typography, vivid accent colors
 
-**Data Dashboard**
+#### Data Dashboard
+
 - Data-dense, optimised for scannability
 - Consistent vertical alignment across rows
 - Clear metric hierarchy: KPI → trend → detail
@@ -134,19 +152,23 @@ Select the style preset that best matches the user's intent, or ask if unclear:
 
 Write production-ready code following these rules:
 
+```text
+Stack:       Match the repository's existing framework and CSS system
+Spacing:     Existing spacing tokens/scale; no new utility system
+Colors:      Existing semantic color tokens and approved palette
+Typography:  Existing type tokens and font-loading conventions
+States:      Applicable hover, focus, active, disabled, and async states
+Responsive:  Affected supported layouts and breakpoint boundaries
+Accessibility: Semantic HTML, ARIA where needed, keyboard/focus management, WCAG AA contrast
 ```
-Stack:       React + Tailwind CSS (unless user specifies otherwise)
-Spacing:     Tailwind spacing scale (p-2, gap-4, etc.) on an 8px grid
-Colors:      CSS variables or Tailwind config for palette consistency
-Typography:  Tailwind text utilities; expressive font pairings via Google Fonts
-States:      Implement hover, focus, active, disabled for all interactive elements
-Responsive:  Mobile-first; test at 375, 768, 1440 px
-Accessibility: Semantic HTML, ARIA where needed, focus management
-```
+
+For code changes, verify the affected UI in the running app, including keyboard, visible
+focus, and contrast. Use `webapp-testing` or the repository's required browser checks;
+report missing runtime evidence rather than treating pattern guidance as verification.
 
 ## Component Quick Reference
 
-Below are the 15 most commonly needed components. For the full 60+ component reference with best practices, aliases, and layout examples, see [components.md](components.md).
+The quick reference can identify the needed entry; load that entry's details only when needed.
 
 | Component | When to use | Key rule |
 |-----------|------------|----------|

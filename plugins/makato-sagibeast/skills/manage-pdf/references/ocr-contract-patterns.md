@@ -2,6 +2,31 @@
 
 Load this file BEFORE performing OCR on any scanned contract or invoice.
 
+Skip for native-text extraction or page manipulation. Inspect relevant pages
+individually; mixed files can require OCR only on their scanned pages.
+
+## Basic OCR Pipeline
+
+```python
+from pdf2image import convert_from_path
+import pytesseract
+
+
+def ocr_contract(pdf_path: str, lang: str = "eng") -> str:
+    images = convert_from_path(pdf_path, dpi=300)
+    full_text = []
+    for i, img in enumerate(images):
+        page_text = pytesseract.image_to_string(
+            img, lang=lang, config="--psm 6 --oem 3"
+        )
+        full_text.append(f"--- Page {i+1} ---\n{page_text}")
+    return "\n".join(full_text)
+```
+
+The recipe defaults to English prose. Select `ces+eng` for Czech/English contracts
+and `--psm 4` for invoice line items using the tables below. Do not equate an
+empty/sparse native text layer with a successful OCR result.
+
 ---
 
 ## DPI Selection

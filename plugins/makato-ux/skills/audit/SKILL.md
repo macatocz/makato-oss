@@ -3,7 +3,7 @@ name: audit
 description: Run technical quality checks across accessibility, performance, theming, responsive design, and anti-patterns. Generates a scored report with P0-P3 severity ratings and actionable plan. Use when the user wants an accessibility check, performance audit, or technical quality review.
 user-invocable: true
 argument-hint: "[area (feature, page, component...)]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -18,7 +18,8 @@ these are not written to the project source tree:
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first.
+Read [shared preparation](shared/design-preparation.md). Use the existing design authority
+and requested audit scope; do not require a brand interview for a technical audit.
 
 ---
 
@@ -76,7 +77,10 @@ Run comprehensive checks across 5 dimensions. Score each dimension 0-4 using the
 
 ### 5. Anti-Patterns (CRITICAL)
 
-Check against ALL the **DON'T** guidelines in the frontend-design skill. Look for AI slop tells (AI color palette, gradient text, glassmorphism, hero metrics, card grids, generic fonts) and general design anti-patterns (gray on color, nested cards, bounce easing, redundant copy).
+Check the in-scope UI for generic defaults and design anti-patterns: arbitrary palettes,
+decorative gradient text, gratuitous glassmorphism, hero metrics, identical card grids,
+nested cards, bounce easing, and redundant copy. Judge against the approved design authority;
+an intentional brand choice is not a defect solely because a design skill discourages it.
 
 **Score 0-4**: 0=AI slop gallery (5+ tells), 1=Heavy AI aesthetic (3-4 tells), 2=Some tells (1-2 noticeable), 3=Mostly clean (subtle issues only), 4=No AI tells (distinctive, intentional design)
 

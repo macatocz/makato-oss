@@ -3,7 +3,7 @@ name: polish
 description: Performs a final quality pass fixing alignment, spacing, consistency, and micro-detail issues before shipping. Use when the user mentions polish, finishing touches, pre-launch review, something looks off, or wants to go from good to great.
 user-invocable: true
 argument-hint: "[target]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -18,11 +18,12 @@ these are not written to the project source tree:
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first. Additionally gather: quality bar (MVP vs flagship).
+Read [shared preparation](shared/design-preparation.md). Reuse the existing design authority
+and establish the requested quality bar (MVP vs flagship) and target area.
 
 ---
 
-Perform a meticulous final pass to catch all the small details that separate good work from great work. The difference between shipped and polished.
+Refine the requested, functionally complete area without turning a finishing pass into a redesign.
 
 ## Pre-Polish Assessment
 
@@ -30,7 +31,7 @@ Understand the current state and goals:
 
 1. **Review completeness**:
    - Is it functionally complete?
-   - Are there known issues to preserve (mark with TODOs)?
+   - Are known functional gaps outside this pass? Report them rather than masking them.
    - What's the quality bar? (MVP vs flagship feature?)
    - When does it ship? (How much time for polish?)
 
@@ -46,20 +47,21 @@ Understand the current state and goals:
 
 ## Polish Systematically
 
-Work through these dimensions methodically:
+Use these dimensions to select relevant fixes for the target and its affected shared consumers.
+They are not a mandate to sweep unrelated pages, states, platforms, or code.
 
 ### Visual Alignment & Spacing
 
 - **Pixel-perfect alignment**: Everything lines up to grid
 - **Consistent spacing**: All gaps use spacing scale (no random 13px gaps)
 - **Optical alignment**: Adjust for visual weight (icons may need offset for optical centering)
-- **Responsive consistency**: Spacing and alignment work at all breakpoints
+- **Responsive consistency**: Spacing and alignment work at affected supported breakpoints
 - **Grid adherence**: Elements snap to baseline grid
 
 **Check**:
 - Enable grid overlay and verify alignment
 - Check spacing with browser inspector
-- Test at multiple viewport sizes
+- Test changed responsive boundaries and affected supported viewport sizes
 - Look for elements that "feel" off
 
 ### Typography Refinement
@@ -74,17 +76,17 @@ Work through these dimensions methodically:
 
 ### Color & Contrast
 
-- **Contrast ratios**: All text meets WCAG standards
-- **Consistent token usage**: No hard-coded colors, all use design tokens
-- **Theme consistency**: Works in all theme variants
+- **Contrast ratios**: Affected text and controls meet the required WCAG level (AA minimum)
+- **Consistent token usage**: Follow the target's design tokens
+- **Theme consistency**: Check affected supported theme variants
 - **Color meaning**: Same colors mean same things throughout
 - **Accessible focus**: Focus indicators visible with sufficient contrast
-- **Tinted neutrals**: No pure gray or pure black—add subtle color tint (0.01 chroma)
-- **Gray on color**: Never put gray text on colored backgrounds—use a shade of that color or transparency
+- **Palette authority**: Preserve established brand colors; do not retint the system as incidental polish
 
 ### Interaction States
 
-Every interactive element needs all states:
+For affected interactive elements, cover the applicable states below. Do not invent async,
+error, or success states for controls that cannot enter them:
 
 - **Default**: Resting state
 - **Hover**: Subtle feedback (color, scale, shadow)
@@ -143,7 +145,7 @@ Every interactive element needs all states:
 
 ### Responsiveness
 
-- **All breakpoints**: Test mobile, tablet, desktop
+- **Affected breakpoints**: Test the supported layouts this change can affect
 - **Touch targets**: 44x44px minimum on touch devices
 - **Readable text**: No text smaller than 14px on mobile
 - **No horizontal scroll**: Content fits viewport
@@ -166,48 +168,26 @@ Every interactive element needs all states:
 - **Type safety**: No TypeScript `any` or ignored errors
 - **Accessibility**: Proper ARIA labels and semantic HTML
 
-## Polish Checklist
+## Verification Checklist
 
-Go through systematically:
+Use this single closing checklist for the scoped changes. Reuse matching evidence from this
+pass; refresh it only when inputs/state changed or a required case is still uncovered.
 
-- [ ] Visual alignment perfect at all breakpoints
-- [ ] Spacing uses design tokens consistently
-- [ ] Typography hierarchy consistent
-- [ ] All interactive states implemented
-- [ ] All transitions smooth (60fps)
-- [ ] Copy is consistent and polished
-- [ ] Icons are consistent and properly sized
-- [ ] All forms properly labeled and validated
-- [ ] Error states are helpful
-- [ ] Loading states are clear
-- [ ] Empty states are welcoming
-- [ ] Touch targets are 44x44px minimum
-- [ ] Contrast ratios meet WCAG AA
-- [ ] Keyboard navigation works
-- [ ] Focus indicators visible
-- [ ] No console errors or warnings
-- [ ] No layout shift on load
-- [ ] Works in all supported browsers
-- [ ] Respects reduced motion preference
-- [ ] Code is clean (no TODOs, console.logs, commented code)
+- [ ] Alignment, spacing, typography, copy, and assets match the intended design in affected layouts.
+- [ ] Applicable interaction, form, loading, empty, error, and success states work in the running app.
+- [ ] Keyboard navigation works; focus is visible and focus management is correct.
+- [ ] Affected text/control contrast meets the required WCAG level (AA minimum).
+- [ ] Affected supported viewports, themes, touch targets, and reduced-motion behavior are checked.
+- [ ] Changed flows have no introduced console/network failures, layout shifts, or interaction jank.
+- [ ] Obsolete code introduced by this change is removed; required targeted code checks are complete.
+- [ ] Browser/device/state evidence and unavailable checks are reported, without claiming unchecked coverage.
 
-**IMPORTANT**: Polish is about details. Zoom in. Squint at it. Use it yourself. The little things add up.
+Use `webapp-testing` or the repository's required browser checks for runtime evidence, as
+specified in shared preparation. Keep a full supported matrix when coverage itself is the task.
 
 **NEVER**:
-- Polish before it's functionally complete
-- Spend hours on polish if it ships in 30 minutes (triage)
-- Introduce bugs while polishing (test thoroughly)
-- Ignore systematic issues (if spacing is off everywhere, fix the system)
-- Perfect one thing while leaving others rough (consistent quality level)
 
-## Final Verification
-
-Before marking as done:
-
-- **Use it yourself**: Actually interact with the feature
-- **Test on real devices**: Not just browser DevTools
-- **Ask someone else to review**: Fresh eyes catch things
-- **Compare to design**: Match intended design
-- **Check all states**: Don't just test happy path
-
-Remember: You have impeccable attention to detail and exquisite taste. Polish until it feels effortless, looks intentional, and works flawlessly. Sweat the details - they matter.
+- Polish before the target is functionally complete.
+- Expand into a redesign or unrelated cleanup without authorization.
+- Ignore a shared cause of the requested defect; fix it and verify its affected consumers.
+- Declare success from screenshots alone when interaction, focus, or contrast is unverified.

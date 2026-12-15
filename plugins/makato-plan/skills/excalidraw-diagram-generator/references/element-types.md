@@ -2,6 +2,11 @@
 
 Detailed specifications for each Excalidraw element type with visual examples and use cases.
 
+Read only the element section needed for an unresolved geometry/layout question.
+Snippets are property fragments, not complete files. For delivery, use separate text
+elements for labels (shape-level `text` alone does not render them), `fontFamily: 5`
+(Excalifont), and font size 16+; normalize older template/library defaults.
+
 ## Element Type Overview
 
 | Type | Visual | Primary Use | Text Support |
@@ -315,7 +320,7 @@ Use separate text elements positioned near arrow midpoint:
   type: "text",
   text: "Label text",
   fontSize: 20,
-  fontFamily: 1,        // 1=Virgil, 2=Helvetica, 3=Cascadia
+  fontFamily: 5,        // Excalifont
   textAlign: "left",
   verticalAlign: "top"
 }
@@ -328,8 +333,8 @@ Use separate text elements positioned near arrow midpoint:
 | **Main title** | 28-36 |
 | **Section header** | 24-28 |
 | **Element label** | 18-22 |
-| **Annotation** | 14-16 |
-| **Small note** | 12-14 |
+| **Annotation** | 16-18 |
+| **Small note** | 16 |
 
 ### Width/Height Calculation
 
@@ -364,7 +369,7 @@ const height = fontSize * 1.2 * lines;
   "height": 40,
   "text": "System Architecture",
   "fontSize": 32,
-  "fontFamily": 2,
+  "fontFamily": 5,
   "textAlign": "center",
   "verticalAlign": "top"
 }
@@ -380,8 +385,8 @@ const height = fontSize * 1.2 * lines;
   "width": 100,
   "height": 20,
   "text": "User input",
-  "fontSize": 14,
-  "fontFamily": 1,
+  "fontSize": 16,
+  "fontFamily": 5,
   "textAlign": "left",
   "verticalAlign": "top"
 }

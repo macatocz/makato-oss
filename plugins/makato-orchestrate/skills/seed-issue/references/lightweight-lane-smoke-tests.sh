@@ -1,21 +1,11 @@
 #!/usr/bin/env bash
 # Integration smoke tests for the seed-issue lightweight planning lane (#212).
 #
-# seed-issue's Step 8.5 orchestrates a live LLM agent (light-planner) and gh
-# calls that cannot run in CI. What CAN — and must — be tested deterministically
-# is the DECISION LOGIC that gates board promotion: given a plan-tier label and
-# the guard's verdict on the plan.md that exists after the agent runs, does
-# seed-issue promote, defer, or fall back correctly?
+# seed-issue dispatches a live planner and updates GitHub; these fixtures exercise
+# only its routing model and the real plan-body guard, not model or board behavior.
 #
-# This test models Step 2.5 (tier detection) + Step 8.5b/c (guard → promote or
-# fallback) as pure shell over fixtures, mirroring the three spec scenarios in
-# issue #212:
-#   Scenario 1: plan-tier:light + substantive body → valid plan → PROMOTE.
-#   Scenario 2: plan-tier:light + thin body → stub plan → FALLBACK (re-tier full).
-#   Scenario 3: plan-tier:full → standard path, light-planner NOT dispatched.
-#
-# The guard itself (validate-plan-body.sh) has its own unit suite; here we
-# assert the lane's routing decision, which is the #212 restructure's core risk.
+# Every new-work issue takes the plan lane; only change issues use the standard
+# path. Guard success gates promotion regardless of the planner's R1 status.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -27,15 +17,15 @@ pass=0
 fail=0
 
 # --- Step 2.5 model: derive the lane from labels + type --------------------
-# Mirrors SKILL.md Step 2.5: LIGHTWEIGHT_LANE=true iff plan-tier:light AND
-# new-work. Emits "<lane> <tier>".
+# Mirrors SKILL.md Step 2.5: PLAN_LANE=true for every new-work issue.
+# Emits "<lane> <tier>".
 detect_lane() {
   local type="$1"; shift
   local labels; labels="$(printf '%s\n' "$@")"
   local tier
   tier="$(printf '%s\n' "$labels" | grep -m1 -oE 'plan-tier:(light|full|change)' | sed 's/^plan-tier://' || true)"
   [ -z "$tier" ] && tier="none"
-  if [ "$tier" = "light" ] && [ "$type" = "new-work" ]; then
+  if [ "$type" = "new-work" ]; then
     printf 'true %s\n' "$tier"
   else
     printf 'false %s\n' "$tier"
@@ -49,13 +39,13 @@ detect_lane() {
 #   fallback           — lightweight lane, guard invalid → re-tier full, stay Todo
 #   promote-standard   — standard path, promote unconditionally (no agent)
 decide() {
-  local lane="$1" plan="$2"
+  local lane="$1" plan="$2" issue="${3:-}"
   if [ "$lane" != "true" ]; then
     printf 'promote-standard\n'
     return 0
   fi
   # Lightweight lane: the guard verdict is the source of truth.
-  if bash "$GUARD" "$plan" >/dev/null 2>&1; then
+  if bash "$GUARD" "$plan" "$issue" >/dev/null 2>&1; then
     printf 'promote\n'
   else
     printf 'fallback\n'
@@ -128,14 +118,17 @@ lane="$(detect_lane new-work "plan-tier:light" "type:feature" | cut -d' ' -f1)"
 check "fallback" "$(decide "$lane" "$TMP/stub-plan.md")"
 
 # ---------------------------------------------------------------------------
-# Scenario 3 — plan-tier:full → standard path, light-planner NOT dispatched
+# Scenario 3 — full-tier new-work still requires a valid plan
 # ---------------------------------------------------------------------------
-TEST_NAME="S3a tier detection: plan-tier:full → lane=false"
-check "false full" "$(detect_lane new-work "plan-tier:full" "type:feature")"
+TEST_NAME="S3a tier detection: plan-tier:full + new-work → lane=true"
+check "true full" "$(detect_lane new-work "plan-tier:full" "type:feature")"
 
-TEST_NAME="S3b decision: standard path → promote-standard (no agent, no guard)"
+TEST_NAME="S3b decision: full-tier new-work + missing plan → fallback"
 lane="$(detect_lane new-work "plan-tier:full" "type:feature" | cut -d' ' -f1)"
-check "promote-standard" "$(decide "$lane" "/nonexistent-guard-not-consulted.md")"
+check "fallback" "$(decide "$lane" "$TMP/missing-plan.md")"
+
+TEST_NAME="S3c decision: full-tier new-work + valid plan → promote"
+check "promote" "$(decide "$lane" "$TMP/full-plan.md")"
 
 # ---------------------------------------------------------------------------
 # Edge cases on the routing itself
@@ -143,14 +136,41 @@ check "promote-standard" "$(decide "$lane" "/nonexistent-guard-not-consulted.md"
 TEST_NAME="E1 plan-tier:light but type=change → lane=false (light lane is new-work only)"
 check "false light" "$(detect_lane change "plan-tier:light" "type:change")"
 
-TEST_NAME="E2 no plan-tier label → lane=false, tier=none (soft dep on #211)"
-check "false none" "$(detect_lane new-work "type:feature" "effort:s")"
+TEST_NAME="E2 no plan-tier label + new-work → lane=true, tier=none"
+check "true none" "$(detect_lane new-work "type:feature" "effort:s")"
 
-TEST_NAME="E3 plan-tier:change → lane=false (change tier is not the light lane)"
-check "false change" "$(detect_lane new-work "plan-tier:change")"
+TEST_NAME="E3 new-work with a change-tier label still requires a plan"
+check "true change" "$(detect_lane new-work "plan-tier:change")"
 
 TEST_NAME="E4 standard path never consults the guard (guard file absent → still promote-standard)"
 check "promote-standard" "$(decide "false" "/definitely/not/here.md")"
+
+TEST_NAME="E5 planner success cannot promote a hollow plan"
+cat > "$TMP/hollow-plan.md" <<'EOF'
+# Plan: Claimed success
+
+## Tasks
+
+1. Implement JSON output for the list command.
+
+## Acceptance criteria
+
+<ac-coverage-table>
+EOF
+check "fallback" "$(decide true "$TMP/hollow-plan.md")"
+
+TEST_NAME="E6 changed plan invalidates an earlier valid guard result"
+cp "$TMP/full-plan.md" "$TMP/repaired-plan.md"
+check "promote" "$(decide true "$TMP/repaired-plan.md")"
+cp "$TMP/hollow-plan.md" "$TMP/repaired-plan.md"
+check "fallback" "$(decide true "$TMP/repaired-plan.md")"
+
+TEST_NAME="E7 wrong issue fingerprint cannot promote"
+{
+  printf '<!-- issue: #300 -->\n'
+  cat "$TMP/full-plan.md"
+} > "$TMP/wrong-issue.md"
+check "fallback" "$(decide true "$TMP/wrong-issue.md" 301)"
 
 echo ""
 echo "seed-issue lightweight-lane smoke: $pass passed, $fail failed"

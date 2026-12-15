@@ -1,8 +1,11 @@
 # Dimension Deep-Dive Reference
 
+Load only to resolve an unclear scoring criterion. Apply the entry point's rubric and
+fixed weights; examples here illustrate evidence, not mandatory sections or structures.
+
 ## D1: Knowledge Delta
 
-**Red flags** (instant score ≤5):
+**Red flags** (judge their material share and relevance, not their mere presence):
 
 - "What is [basic concept]" sections
 - Step-by-step tutorials for standard operations
@@ -28,7 +31,7 @@ knowledge, and they drift when the owning skill updates. Score as [R] Redundant.
 1. For each section, ask: "Does Claude already know this?"
 2. "Is this explaining TO Claude or FOR Claude?"
 3. "Does another skill already own these mechanics?"
-4. Count paragraphs: Expert vs Activation vs Redundant
+4. Classify the collected evidence as Expert, Activation, or Redundant in one pass
 
 ---
 
@@ -58,10 +61,9 @@ Before [action], ask yourself:
 - **Differentiation**: What makes this solution memorable?
 ```
 
-**The test**:
-
-1. Does it tell Claude WHAT to think about? (thinking patterns)
-2. Does it tell Claude HOW to do things it wouldn't know? (domain procedures)
+**The test**: Does the skill supply the judgment or procedure its task needs? A concise
+rule can score as highly as a workflow. Require both only when the consumer needs both;
+do not add a thinking framework merely to surround correct operations.
 
 **Preference persistence**: When a skill collects user input, check whether the answer's lifetime
 matches its storage:
@@ -72,16 +74,16 @@ matches its storage:
 | Project | Same within a repo    | `~/.claude/projects/<repo>/memory/`            | "Quick or Full scan for this repo?" |
 | User    | Same everywhere       | `~/.config/claude-skills/<name>/settings.json` | "Preferred output format"           |
 
-If a skill re-asks a question whose answer rarely changes, it should persist the answer at the
-appropriate scope. If the "right" answer is the same for every user, the skill's defaults are wrong
-— update the skill itself, don't add a settings file.
+Reuse an established answer while its evidence is current. Do not re-ask it without a
+contradiction or scope change; do not persist a transient approval as a standing preference.
+Add storage only when an existing contract or a real cross-session need requires it.
 
 ---
 
 ## D3: Anti-Pattern Quality
 
-Half of expert knowledge is knowing what NOT to do. Claude hasn't stepped on the landmines — it
-doesn't know Inter is overused or purple gradients are the signature of AI-generated content.
+Evaluate the material failure modes of this task and the controls that prevent them.
+Inline controls count; an explicit NEVER list is not required.
 
 **Expert anti-patterns** (specific + reason):
 
@@ -106,10 +108,13 @@ everyone"?
 
 ## D4: Specification Compliance
 
-**Frontmatter requirements**:
+**Frontmatter requirements** come from the target repository and harness. In Makato:
 
-- `name`: lowercase, alphanumeric + hyphens only, ≤64 characters
-- `description`: answers WHAT, WHEN, and contains KEYWORDS
+- `name`: kebab-case matching the directory
+- `description`: precise purpose and activation scope with useful trigger words
+- `version`: semver
+
+Do not require optional metadata or claim a loader rejects missing fields without evidence.
 
 **Description activation flow**:
 
@@ -130,9 +135,9 @@ If description is vague → Skill might not trigger when it should
 **Good description**:
 
 ```yaml
-description: "Create, edit, and analyze .docx files. Use when working with
-Word documents, tracked changes, or professional document formatting.
-Triggers on: .docx, tracked changes, redline, document review."
+description: >-
+  Create, edit, and analyze .docx files. Use when working with Word documents,
+  tracked changes, or professional document formatting.
 ```
 
 **Description quality checklist**:
@@ -146,28 +151,20 @@ Triggers on: .docx, tracked changes, redline, document review."
 
 ## D5: Progressive Disclosure
 
-**Three-layer model**:
+**Evidence routing**:
 
-```text
-Layer 1: Metadata (always in memory) — name + description only (~100 tokens)
-Layer 2: SKILL.md Body — decision trees, guidelines (ideal: <500 lines)
-Layer 3: references/ — heavy content, loaded on demand (no limit)
-```
+- Keep entry-point constraints needed on every path inline.
+- Load operation-specific detail only when the selected operation needs that evidence.
+- Skip references whose relevant contents are already current in the evidence pass.
+- A self-contained utility can earn full points without references.
+- Do not use a line limit, folder count, MANDATORY keyword, or exact skip phrase as a proxy
+  for useful disclosure.
 
-**Loading trigger quality**:
-
-| Quality   | Characteristics                               |
-| --------- | --------------------------------------------- |
-| Poor      | References listed at end, no loading guidance |
-| Mediocre  | Some triggers but not embedded in workflow    |
-| Good      | MANDATORY triggers in workflow steps          |
-| Excellent | Conditional triggers + "Do NOT Load" guidance |
-
-**Good loading trigger** (embedded):
+**Good trigger**:
 
 ```markdown
-**MANDATORY - READ ENTIRE FILE**: Load `references/docx-js.md` before proceeding. **Do NOT load**
-`references/ooxml.md` for this task.
+For tracked-change edits, read `references/ooxml.md` to preserve change IDs.
+Skip it for plain-text extraction, which does not touch revision markup.
 ```
 
 **Bad loading trigger** (just listed):
@@ -199,15 +196,15 @@ Layer 3: references/ — heavy content, loaded on demand (no limit)
 
 ## D7: Pattern Recognition
 
-**5 official patterns**:
+**Patterns describe function, not a minimum section set or line count**:
 
-| Pattern    | ~Lines | Use When                               |
-| ---------- | ------ | -------------------------------------- |
-| Mindset    | ~50    | Creative tasks requiring taste         |
-| Navigation | ~30    | Multiple distinct scenarios            |
-| Philosophy | ~150   | Art/creation requiring originality     |
-| Process    | ~200   | Complex multi-step projects            |
-| Tool       | ~300   | Precise operations on specific formats |
+| Pattern | Use When |
+| ------- | -------- |
+| Mindset | Judgment or compact decision rules |
+| Navigation | Distinct operations needing different guidance |
+| Philosophy | Creative principles and craft choices |
+| Process | Ordered work with dependencies or state/approval gates |
+| Tool | Precise operations on formats or targets |
 
 ---
 
@@ -215,14 +212,13 @@ Layer 3: references/ — heavy content, loaded on demand (no limit)
 
 **Check for**:
 
-- Decision trees for multi-path scenarios
-- Working code examples (not pseudocode that breaks)
-- Fallbacks when the main approach fails
-- Edge cases coverage
-- Can Agent immediately act, or needs to figure things out?
-- **Persistent state stability**: if the skill writes to a file path derived at runtime, would two
-  sessions in different directories of the same repo resolve to the same path? (`pwd` breaks in
-  worktrees; `git rev-parse --show-toplevel` is stable)
+- Inputs, scope, and output are sufficient for the actual consumer
+- Branches and examples resolve real ambiguity rather than fill a checklist
+- Relevant failure cases are handled, without invented fallbacks
+- State transitions preserve approvals, HALTs, retry limits, logs, and return contracts
+- Persistent state resolves to its intended repository/worktree scope even from a nested
+  directory; do not assume working directories identify the repository
+- Distinguish static usability evidence from a demonstrated runtime outcome
 
 **Good usability** (decision tree + fallback):
 

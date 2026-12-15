@@ -5,7 +5,7 @@ description: >-
   runtime, write tests after. Autonomous. Use after refine for UI,
   config, or migration work, or when implement-goal tasks remain
   from a mixed plan.
-version: "1.10.0"
+version: "1.11.0"
 argument-hint: "[work-item-key]"
 allowed-tools: [Bash]
 metadata:
@@ -35,12 +35,14 @@ When dispatched by the PO-agent (`--autonomous` mode), this skill receives a con
 - `GATE_COMMANDS` — optional gate-scout command map. When absent, dispatch
   gate-scout once before the baseline and use its commands verbatim.
 - `--autonomous` — activation flag.
-- `RECOMMENDED_SKILLS` *(optional)* — JSON array of `"plugin:skill-id"` strings. When present at skill entry, apply the **skill consultation prepend** rule: before the BUILD phase of the *first* goal task, invoke each listed skill sequentially and apply any hard constraints or conventions surfaced. This field is also available per-task via the task's `recommended_skills[]` field in `plan.md` — per-task values override the skill-level bundle. Per-task rule: before the BUILD phase of each goal task, check the task's `recommended_skills` field from `plan.md`; if present and non-empty, invoke those skills before BUILD (agent-skill-routing #146). If absent on the task — proceed to BUILD directly.
+- `RECOMMENDED_SKILLS` *(optional)* — JSON array of `"plugin:skill-id"` strings. Before BUILD, consult the selected task's non-empty `recommended_skills` from Plan Analysis; per-task values override the skill-level bundle. Otherwise consult a non-empty skill-level bundle once before the first task. These are advisory and never override `PLAN_CONTEXT.Hard Constraints`. Omit absent task fields rather than inventing empty arrays.
 - `CI_FAILURES` — optional structured failed checks from `build-fix-ci` (head SHA, run/job/attempt, summary, full private log path).
 - `CI_TASK_INDICES` — affected goal task indices, including completed tasks needing repair.
 - `CI_RECOVERY_TASK` — optional scoped task supplied by `build-fix-ci` when no original task covers the diagnosed failure: a CI-configuration/metadata repair or a coverage-raise task. It contains concrete diagnosis, files, constraints and verification command, never a new product requirement.
 - `ASSIGNED_TASK_IDS` — JSON array of 1-based plan task indices the PO-agent assigns to this pass (#153). When present it is the complete selection; see Step 1.
 - `ISSUE_NUMBER`, `MAKATO_ORCHESTRATE_ROOT` — supplied with `ASSIGNED_TASK_IDS`; used read-only to check dependencies. The PO-agent, not this skill, records goal-task completion in `sub_tasks[]` from `data.completed_task_ids`.
+- `API_EVIDENCE` — optional version/symbol/source citations. Reuse unchanged evidence during
+  implementation and carry it to downstream review; invalidate it only for relevant API changes.
 
 When invoked by a developer interactively, `WORKTREE_PATH` is optional. If unset, the skill falls back to `git rev-parse --show-toplevel` of the current `$PWD`.
 
@@ -83,35 +85,56 @@ for this session.
 **Do NOT load `references/goal-driven-rules.md` more than once per session.**
 
 Resolve `SPEC_FOLDER` with
-`python3 "$MAKATO_BUILD_ROOT/shared/spec_folder.py" "$REPO_ROOT" "<key>"`,
-then read `plan.md` from that folder. If the plan does not exist, stop and tell
-the user to run `/refine` first.
+`python3 "$MAKATO_BUILD_ROOT/shared/spec_folder.py" "$REPO_ROOT" "<key>"`.
+Check `plan.md` exists but do not read it; a missing plan stops with `/refine` guidance.
+Emit `step:"session",status:"start"` before the analyst dispatch. An analysis/selection
+failure logs its error and a terminal `session:error` before returning; do not lose the
+audit when the failure occurs before task selection.
+Dispatch `plan-analyst` once with absolute `PLAN_PATH`, `GLOSSARY_PATH`, `REPO_ROOT`,
+`MAKATO_BUILD_ROOT`, and `MAKATO_SUITE_ROOT` when supplied. If CI task indices are absent,
+also pass `CI_FAILURES` and `IMPLEMENTATION_MODE:goal` for mapping in this same dispatch.
+Parse its final R1 and require `status:"success"` with complete `data.tasks`, retaining its constraints as
+`PLAN_CONTEXT` and tasks as `PLAN_TASKS`. A failed/malformed analysis returns
+`PLAN_ANALYST_FAILED`, never a direct-read fallback.
 
-Select this pass's tasks:
+This analysis is also required for `CI_RECOVERY_TASK`: it supplies original hard constraints,
+not an invented goal task. An all-complete or all-TDD task list is valid for that recovery route.
+Check plan/glossary fingerprints before/after analysis and before later task execution;
+changed inputs require fresh analysis before continuing.
 
-- `CI_RECOVERY_TASK` supplied — that task is the explicit selection.
-- `CI_FAILURES` supplied — `CI_TASK_INDICES` as described in *CI-failure recovery mode*.
-- `ASSIGNED_TASK_IDS` supplied — exactly those tasks. Read `sub_tasks[]` once via
-  `"$MAKATO_ORCHESTRATE_ROOT/shared/workflow-state.sh" read "<key>" "<ISSUE_NUMBER>"`.
-  Each assigned task must be `mode: goal` and not yet `complete`, and each of its
-  `blockedBy` entries must be `complete` there (an earlier pass of either mode) or
-  assigned to this pass. Otherwise return R1 `failure` with
-  `data.halt_code: "MISSING_INPUT"` naming the invalid IDs; never add or drop tasks.
-- Otherwise — every `mode: goal` task. Interactive mode on a mixed plan asks whether
-  to proceed with goal tasks only.
+Select from `PLAN_TASKS`, keeping original IDs and full task objects:
 
-An empty selection in recovery mode returns failure with its unresolved CI failures;
-ordinary mode stops with "All tasks in this plan are tdd-mode. Run /implement-tdd
-instead." A nonempty selection continues below.
+When orchestrate state is available, read `sub_tasks[]` once via
+`"$MAKATO_ORCHESTRATE_ROOT/shared/workflow-state.sh" read "<key>" "<ISSUE_NUMBER>"`
+for completion/dependency status in every selection mode. State wins over plan checkboxes;
+use `PLAN_TASKS.complete` only when no state exists, not after a failed state read/parse.
+Assignments require that state and its caller-supplied identity.
+
+- `CI_RECOVERY_TASK` supplied — select that exact diagnosed task, not a synthesized plan task.
+- `CI_FAILURES` supplied — select `CI_TASK_INDICES` even when complete; absent indices use
+  this analysis's `data.ci_task_indices`. Every selected ID must exist and be goal-mode.
+  No mapping means unresolved failures, not a successful no-op.
+- Otherwise, `ASSIGNED_TASK_IDS` supplied — exactly those IDs. They must exist, be `mode:goal`,
+  and not already complete in the status snapshot; prerequisites must be complete there or
+  selected in this pass. Otherwise return `failure` with `data.halt_code:"MISSING_INPUT"`
+  and the invalid IDs, never adding or dropping tasks.
+- Otherwise select incomplete goal tasks; interactive mixed-mode selection confirms scope.
+  If none remain, distinguish this mode already being complete from a plan containing only
+  TDD work and recommend the appropriate next skill.
+
+Validate the full `blockedBy` graph before the baseline, rejecting cycles/unknown IDs.
+Topologically order the selection without renumbering it. External prerequisites must be
+complete in workflow-state (or the plan when no state exists); a task in the other mode is
+not automatically complete. Preserve dependency order during CI recovery too.
 
 ---
 
-### Step 2 — Log session start
+### Step 2 — Log selected scope
 
 Run:
 
 ```bash
-"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"<ISO8601>","skill":"build-implement-goal","story":"<key>","step":"session","status":"start","data":{"goal_tasks":<N>,"tdd_tasks_skipped":<N>}}'
+"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"<ISO8601>","skill":"build-implement-goal","story":"<key>","step":"task-selection","status":"ok","data":{"goal_tasks":<N>,"tdd_tasks_skipped":<N>}}'
 ```
 
 ---
@@ -149,19 +172,12 @@ also log:
 
 ---
 
-### Step 4 — Read implementation context (via plan-analyst agent)
+### Step 4 — Use analyzed implementation context
 
-When `CI_RECOVERY_TASK` is supplied, use that exact diagnosed task and read its
-target files/conventions; do not require plan-analyst to invent a goal task or
-reject a plan containing only completed TDD tasks. Otherwise dispatch the
-`plan-analyst` agent with:
-- `PLAN_PATH`: absolute path to `plan.md` in the resolved spec folder
-- `GLOSSARY_PATH`: absolute path to `glossary.md` in the resolved spec folder
-- `REPO_ROOT`: absolute path to the target repository root
-- `MAKATO_BUILD_ROOT`: absolute installed build-plugin root
-The agent returns a structured Plan Analysis containing: task list with tdd/goal mode, layers detected, `tracer_required` flag, glossary constraints, and reusable codebase patterns. Use this output for all subsequent steps — do not re-read plan.md or glossary.md independently.
-
-If the plan-analyst agent returns an error or empty task list: HALT with `errors: ["PLAN_ANALYST_FAILED: <agent error message>"]`. Do not attempt to infer task structure from plan.md directly — a failed analysis means the plan structure is ambiguous and the session must not proceed.
+Use `PLAN_CONTEXT` and `PLAN_TASKS` from Step 1 for task details and constraints.
+Do not dispatch the analyst again or independently read the plan/glossary.
+For `CI_RECOVERY_TASK`, retain that exact diagnosed scope together with the analyzed hard
+constraints; an all-TDD/completed plan is not a reason to reject the supplied recovery task.
 
 If `prototype.html` exists in the resolved spec folder: note it. It is the visual target for UI tasks in the BUILD phase. Read its structure to understand the intended component layout and interactions.
 
@@ -174,8 +190,9 @@ Log:
 
 ### Step 5 — Execute per-task goal loop (autonomous)
 
-Repeat for each selected task in plan order (dependencies first). Each task runs all four phases before
-moving to the next task.
+Execute one selected task at a time in topological order, retaining its original `id`.
+Dispatch no dependent task until its prerequisite succeeded here or was already complete;
+stop on failure rather than walking the rest of the selection. Each task runs all four phases.
 
 #### ⚙ BUILD
 
@@ -258,8 +275,8 @@ coverage Gate 5.
 
 Build a deduplicated `CHANGED_FILES` set from production files changed and test
 files written by the selected goal tasks. Pass the Step 3 baseline result,
-`BASELINE_FAILURES`, `CHANGED_FILES`, and `COVERAGE_HINT` to the downstream
-`build-verify` dispatch.
+`BASELINE_FAILURES`, `CHANGED_FILES`, and `COVERAGE_HINT` to downstream verification.
+Carry available `API_EVIDENCE` and implementation source citations to downstream review too.
 
 ---
 
@@ -309,8 +326,9 @@ locally duplicates the consumer CI lane when CI owns it.
 **NEVER loosen an acceptance criterion to avoid a VERIFY RUNTIME failure.**
 WHY: The fix-vs-escalate threshold exists precisely because the temptation is to redefine success around what compiles. If the spec requires X and X is technically problematic, the plan is wrong — not the spec. Silently delivering Y while the AC still reads X creates an unfixable audit divergence that `diff-reviewer` will surface as a gap verdict, blocking the PR.
 
-**NEVER re-read `plan.md` after dispatching `plan-analyst`.**
-WHY: The plan-analyst agent is the sole reader of `plan.md` during a session. Re-reading it independently creates a divergence risk when `plan.md` is updated mid-session (rare but possible in concurrent PO-agent runs), and bypasses the glossary-constraint enrichment that only the agent applies.
+**NEVER parse `plan.md` or `glossary.md` independently.**
+WHY: `plan-analyst` supplies both task selection and implementation context from one read.
+Changed inputs require fresh analysis; a second local parse silently forks the task contract.
 
 **NEVER use `pwd` to derive `REPO_ROOT` in a worktree session.**
 WHY: A per-run worktree is not always the selected target checkout; use

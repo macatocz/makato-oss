@@ -69,16 +69,8 @@ plugins/makato-fastapi/
 └── CHANGELOG.md
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves the plugin goal: helps a developer write correct FastAPI code
 - [ ] Skill is FastAPI-specific (would not apply to other web frameworks)
 - [ ] Skills are self-contained (no `../` paths)
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-fastapi): description`

@@ -1,5 +1,11 @@
 # How to install Temporal CLI
 
+Use only after selecting the CLI/server route and authorizing installation. Respect the
+project's pinned CLI version or agree on a target version first. The package-manager
+defaults and `latest` archive links below are appropriate only when latest was selected;
+otherwise use the matching version's installation instructions. Do not install or
+upgrade CLI tools for SDK-only review or documentation advice.
+
 ## macOS
 
 ### Via homebrew

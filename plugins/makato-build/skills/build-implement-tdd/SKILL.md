@@ -6,7 +6,7 @@ description: >-
   full suite, integration suite, coverage, and repo-wide lint. Tracer bullet
   for multi-layer stories. Autonomous loop. Use after refine to implement a
   story plan or run the core build loop.
-version: "1.17.0"
+version: "1.18.0"
 argument-hint: "[work-item-key]"
 allowed-tools: ["Bash", "Read"]
 metadata:
@@ -22,7 +22,7 @@ Use after `/refine` has produced `plan.md` in the spec folder and the plan conta
 **Do NOT use when:**
 - No plan exists — run `/refine` first
 - All tasks in the plan are `mode: goal` — run `/implement-goal` instead
-- You are mid-implementation and need to resume — read the plan and the last `build.jsonl` entry to orient, then continue from the next incomplete task
+- You are mid-implementation and need to resume — obtain a fresh Plan Analysis and the last `build.jsonl` entry, then select the next incomplete task from that analysis
 
 ## Input
 
@@ -48,6 +48,8 @@ Optional fields (autonomous mode):
 - `GATE_COMMANDS` — optional gate-scout R1 `data` command map. When absent,
   dispatch gate-scout once before the baseline and use its `unit`,
   `integration`, `coverage`, and `python_runner_prefix` fields verbatim.
+- `API_EVIDENCE` — optional version/symbol/source citations from prior roles. Forward unchanged
+  evidence to the coder and downstream review; refresh only when relevant API inputs change.
 
 When invoked interactively, `WORKTREE_PATH` is optional and defaults to the current repository. CI recovery inputs are supplied by `build-fix-ci`, not inferred from ordinary task completion.
 
@@ -88,12 +90,11 @@ REPO_ROOT="${MAKATO_TARGET_REPO_ROOT:-$(cd "$(git -C "$WORKTREE_PATH" rev-parse 
 A dedicated list of failure modes this skill has encountered in production. Each NEVER has an
 explicit WHY — these are the non-obvious ones.
 
-**NEVER re-read `plan.md` or `glossary.md` after Step 4.** The `plan-analyst` agent is the
-sole reader of those files — it returns a structured Plan Analysis that Step 4 stores as
-`PLAN_CONTEXT`. Re-reading independently produces an inconsistent second parse, and any
-ambiguity in `plan.md` prose will be resolved differently the second time. If you need a
-field that the Plan Analysis did not surface, that is a gap in `plan-analyst` — file an
-issue, do not bypass the contract.
+**NEVER parse `plan.md` or `glossary.md` independently.** `plan-analyst` is their sole
+reader for this pass. Its R1 `data.tasks` supplies selection and dispatch, while its
+Plan Analysis supplies `PLAN_CONTEXT`. A missing field is a contract failure, not permission
+to perform a second parse. If either source changes, stop and obtain fresh analysis before
+selecting or dispatching more work; never continue with stale task objects.
 
 **NEVER scrape the prose `Output Format` section of an R1 message.** The skill contract
 specifies the last fenced ` ```json ` block as the authoritative source. The prose summary is
@@ -137,28 +138,59 @@ a story with no established test conventions.** Do NOT load
 `references/tdd-cycle-rules.md` outside Steps 1 and 5. Do NOT load the baseline
 guide outside Step 3.
 
-### Step 1 — Ask for work item key and load plan
+### Step 1 — Resolve work item and analyze the plan
 
-Ask: "Which work item are you implementing? (e.g. #123, or pass it directly: `/makato-build:build-implement-tdd #123`)" — or use the passed argument directly.
+Ask for the work-item-key or use the passed argument; autonomous mode never prompts.
+Load @references/tdd-cycle-rules.md for the TDD loop.
 
-Load @references/tdd-cycle-rules.md. These rules govern all decisions in the TDD loop for this session.
+Resolve `MAKATO_BUILD_ROOT` via the installed-plugin-root contract, then `SPEC_FOLDER` with
+`"$MAKATO_BUILD_ROOT/shared/spec_folder.py" "$REPO_ROOT" "<key>"`. Check that `plan.md`
+exists; do not read it. If absent, stop and recommend `/refine`.
+Emit `step:"session",status:"start"` before the analyst dispatch. Any analysis/selection
+failure logs its error and a terminal `session:error` before returning, preserving the audit
+even when no task is selected.
 
-Resolve `MAKATO_BUILD_ROOT` from the installed-plugin-root contract in
-`$MAKATO_BUILD_ROOT/AUTONOMOUS-MODE.md`, then resolve `SPEC_FOLDER` with
-`"$MAKATO_BUILD_ROOT/shared/spec_folder.py" "$REPO_ROOT" "<key>"`. Read
-`plan.md` from that resolved folder. If it does not exist: stop and tell the
-user to run `/refine` first.
+Dispatch `plan-analyst` once with absolute `PLAN_PATH`, `GLOSSARY_PATH`, `REPO_ROOT`,
+`MAKATO_BUILD_ROOT`, and `MAKATO_SUITE_ROOT` when supplied. If CI task indices are absent,
+also pass `CI_FAILURES` and `IMPLEMENTATION_MODE:tdd` for mapping in this same dispatch.
+Parse its last R1 JSON block.
+Require `status:"success"` and complete `data.tasks`; otherwise log `load-context:error`
+and return failure with the analyst's error (or `"R1 contract violation"`). No direct-read
+fallback. Store the narrative as `PLAN_CONTEXT` and the task array as `PLAN_TASKS`.
+Check source fingerprints before/after analysis and before later dispatches; a changed
+plan/glossary requires fresh analysis, not an independent parse.
 
-When `ASSIGNED_TASK_IDS` is supplied, select exactly those tasks. Read `sub_tasks[]` once via `"$MAKATO_ORCHESTRATE_ROOT/shared/workflow-state.sh" read "<key>" "<issue>"`. Each assigned task must be `mode: tdd` and not yet `complete`, and each of its `blockedBy` entries must be `complete` there (an earlier pass of either mode) or assigned to this pass. Otherwise stop before Step 2 and return R1 `failure` with `data.halt_code: "MISSING_INPUT"` naming the invalid IDs; never add or drop tasks.
+Select from `PLAN_TASKS`, retaining original IDs and task contents:
 
-Without `ASSIGNED_TASK_IDS`, extract all tasks where `mode: tdd`. If none exist: stop and tell the user all tasks are goal-mode — run `/implement-goal` instead. If the plan is mixed mode: note the goal-mode tasks and confirm scope with the user — "Tasks [N, M] are goal-mode and will be skipped here — run /implement-goal for those after this session."
+When orchestrate state is available, read `sub_tasks[]` once via
+`"$MAKATO_ORCHESTRATE_ROOT/shared/workflow-state.sh" read "<key>" "<ISSUE_NUMBER>"`
+for completion/dependency status in every selection mode. It is authoritative over plan
+checkboxes; fall back to `PLAN_TASKS.complete` only when no state exists. A read/parse failure
+is not an empty state. Assignments require that state and its caller-supplied identity.
 
-### Step 2 — Log session start
+- CI recovery takes precedence: select `CI_TASK_INDICES` even if complete; when absent,
+  use this analysis's `data.ci_task_indices`. Every ID must exist and be TDD-mode.
+  An empty or wrong-mode mapping returns unresolved CI failures, never success.
+- Otherwise, `ASSIGNED_TASK_IDS` is the exact selection. IDs must exist, be `mode:tdd`,
+  and not already complete in the status snapshot. Every `blockedBy` ID must be complete
+  there or selected in this pass. Invalid/missing IDs return R1 `failure`,
+  `data.halt_code:"MISSING_INPUT"`; never add or drop assignments.
+- Without assignments, select incomplete TDD tasks. If none exist, report whether this
+  mode is already complete or only goal tasks remain; never replay completed tasks.
+  Interactive mixed-mode selection confirms the skipped goal tasks; autonomous mode logs it.
+
+Validate the full dependency graph before the baseline. A selected task's prerequisites
+must be complete in the workflow-state snapshot (or the plan when no state is available)
+or selected for this pass; dependencies in the other mode are not implicitly satisfied.
+Topologically order selected tasks, never renumbering them. A cycle or unmet external
+dependency stops before implementation and names the blocker.
+
+### Step 2 — Log selected scope
 
 Run:
 
 ```bash
-"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"<ISO-8601-ms>","skill":"build-implement-tdd","story":"<key>","step":"session","status":"start","data":{"tdd_tasks":<N>,"goal_tasks_skipped":<N>}}'
+"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"<ISO-8601-ms>","skill":"build-implement-tdd","story":"<key>","step":"task-selection","status":"ok","data":{"tdd_tasks":<N>,"goal_tasks_skipped":<N>}}'
 ```
 
 ### Step 3 — Establish or reuse test baseline
@@ -183,27 +215,14 @@ Run: `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"bui
 If `pre_existing_failures > 0` and a fresh run continued, also log a decision entry:
 `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-implement-tdd","story":"<key>","step":"baseline-gate","status":"decision","data":{"pre_existing_failures":<N>,"user_choice":"continue"}}'`
 
-### Step 4 — Read implementation context (via plan-analyst agent)
+### Step 4 — Use analyzed implementation context
 
-Dispatch the `plan-analyst` agent with:
-- `PLAN_PATH`: absolute path to `plan.md` in the resolved spec folder
-- `GLOSSARY_PATH`: absolute path to `glossary.md` in the resolved spec folder
-- `REPO_ROOT`: absolute path to the target repository root
-- `MAKATO_BUILD_ROOT`: absolute installed build-plugin root
-The agent returns a structured Plan Analysis containing: task list with tdd/goal mode, layers detected, `tracer_required` flag, glossary constraints, and reusable codebase patterns. Use this output for all subsequent steps — do not re-read plan.md or glossary.md independently.
-
-**plan-analyst failure branch:** if the plan-analyst agent returns R1 `status:"failure"` or
-its envelope cannot be parsed, stop immediately. Do not attempt to read `plan.md` directly
-as a fallback — the sole-reader contract exists precisely because direct reads produce
-ambiguous parses. Surface `r1.errors[0]` (or `"R1 contract violation"` on parse failure) to
-the user and recommend re-running `/build-refine` to produce a fresh `plan.md` before
-retrying this skill. Log:
+Use the `PLAN_CONTEXT` and `PLAN_TASKS` already returned in Step 1. Do not dispatch
+`plan-analyst` again or read the plan/glossary for context. Log the context outcome:
 
 ```bash
-"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-implement-tdd","story":"<key>","step":"load-context","status":"error","data":{"reason":"<r1.errors[0]>"}}'
+"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-implement-tdd","story":"<key>","step":"load-context","status":"ok","data":{"grill_context":<true|false>,"tracer_required":<true|false>}}'
 ```
-
-Run: `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-implement-tdd","story":"<key>","step":"load-context","status":"ok","data":{"grill_context":<true|false>,"tracer_required":<true|false>}}'`
 
 ### Step 5 — Build tracer bullet (conditional: tracer_required = true)
 
@@ -241,30 +260,30 @@ Run: `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"bui
 
 ### Step 6 — Execute targeted RED → GREEN for each tdd task (via coder agent)
 
-**Pre-flight: validate blockedBy graph.** Before dispatching any coder agent, perform a topological sort of the selected tasks using their `blockedBy` fields. If a cycle is detected (Task A blocked by B, B blocked by A, or any longer chain), stop immediately:
-
-> "Circular dependency detected in plan.md: Task <A> → Task <B> → … → Task <A>. Fix the `blockedBy` fields in `plan.md` to remove the cycle, then re-run `/build-implement-tdd`."
-
-Only proceed once the dependency graph is confirmed acyclic.
+Use Step 1's validated topological selection. Before each dispatch, require its dependencies
+to have succeeded in this pass or be complete in the workflow-state snapshot. If source
+fingerprints changed, stop for fresh analysis; do not reparse or silently reselect tasks.
 
 For each selected task in topological order, dispatch the per-task `task-file-scout` agent first (GAP-013 / #29) — see § *Pre-flight scout dispatch* below — then dispatch the `coder` agent with:
-- `TASK`: the task object (title, files, unit test spec, integration test spec, AC links, mode, blockedBy, commitMessage)
-- `TASK_INDEX`: 1-based index of the task within the plan
+- `TASK`: the complete selected object from `PLAN_TASKS` (including test specs, AC links, file actions, `blockedBy`, `commitMessage`, risk metadata, and additional instructions); never reconstruct it from prose
+- `TASK_INDEX`: the task's original 1-based `id`, not its position in this pass
 - `STORY_KEY`: the work item key (e.g. DCP-1234)
 - `JSONL_PATH`: absolute path to `build.jsonl` in the resolved spec folder
-- `PLAN_CONTEXT`: the full Plan Analysis output from Step 4 (glossary constraints, layer classification, tracer_required flag, reusable patterns)
+- `PLAN_CONTEXT`: the Plan Analysis from Step 1 (glossary constraints, layers, `tracer_required`, reusable patterns, and applicable hard rules)
 - `SCOUT_SUMMARY`: the `data` payload from the per-task scout dispatch (see § *Pre-flight scout dispatch*). Omit entirely when the scout returned `status: "failure"` — the fallback contract makes scout output advisory, not gating.
 - `TRACER_TEST_NAME`: name of the tracer integration test if `tracer_required = true` and it was written in Step 5; otherwise omit
 - `REPO_ROOT`: absolute path to the target repository root
 - `MAKATO_BUILD_ROOT`: absolute installed build-plugin root
 - `WORKTREE_PATH`: absolute per-run worktree path, forwarded verbatim (see § *Input* and `AUTONOMOUS-MODE.md` § *WORKTREE_PATH*). The coder enters this path before its targeted RED and GREEN commands. In interactive mode without a PO-agent, forward the resolved `$(git rev-parse --show-toplevel)`.
 - `CI_FAILURES`: forward the assigned structured diagnostics and full-log paths verbatim when present. The shared recovery contract makes every assigned failure a repair obligation, never an acceptable baseline.
-- `RECOMMENDED_SKILLS`: forwarded verbatim when the task object from `plan.md` carries a `recommended_skills[]` field (agent-skill-routing #146). When present and non-empty, the coder agent invokes each skill before Phase 1 RED (see `coder.md` § *Skill consultation prepend*). Omit this field from the dispatch bundle when the task's `recommended_skills` is absent — do NOT pass an empty array.
-- `TEST_ORACLE`: forwarded verbatim when the Plan Analysis (from `plan-analyst`, Step 4) carries a non-empty `## Acceptance Test Oracle` section. Pass the whole section (all scenarios with their `(maps to AC-N)` annotations); the coder filters it to the task's own `**Satisfies:**` AC links and implements the matching scenarios as its RED tests (see `coder.md` § *Test oracle*). Omit this field from the dispatch bundle when the plan has no Acceptance Test Oracle section — do NOT pass an empty value. Source is the Plan Analysis output, never a re-read of `plan.md` or `stories.json`.
+- `RECOMMENDED_SKILLS`: the selected task's non-empty `recommended_skills`, forwarded verbatim from `PLAN_TASKS`; omit when absent
+- `TEST_ORACLE`: the non-empty Acceptance Test Oracle from the Plan Analysis, forwarded verbatim with every `(maps to AC-N)` annotation; the coder filters by this task's AC links. Omit when absent. Never re-read the plan or stories for it.
 - `PRIOR_LESSONS`: forwarded verbatim when present in this skill's input bundle (see § *Input* and `plugins/makato-orchestrate/agents/po-agent.md`). A JSON array of the top-3 lessons recalled by the PO-agent (GAP-015 / #37). The coder reads them as advisory context, equal in weight to `SCOUT_SUMMARY` — they never override `PLAN_CONTEXT.Hard Constraints` (see `coder.md` § *Prior lessons*). Omit this field from the dispatch bundle when it is absent or `[]` — do NOT pass an empty array. Consumers tolerate a missing key and `[]` identically.
 - `GATE_COMMANDS`: authoritative gate-scout command map; forward it verbatim so the coder builds one targeted command for RED and GREEN while preserving its runner prefix.
 - `PRIOR_R1`: when the coder R1 was partial or failed caller detail validation and its edits remain in the worktree, forward that envelope so the coder adopts its edits and re-proves RED, then runs GREEN. Omit otherwise. Edits do not survive into a later run: `worktree.sh create` refuses to resume a dirty worktree.
 - `DETAILS_REQUEST`: with `PRIOR_R1`, list every missing or inaccurate detail the coder must provide in the continuation R1.
+- `API_EVIDENCE`: optional evidence from the input bundle or prior accepted results; preserve
+  its version/symbol/source and invalidation scope without an identical lookup on unchanged inputs
 
 **Serial dispatch**: dispatch at most one coder per worktree at a time, in topological order; the next coder starts only after the previous coder's R1 has been handled. Concurrent coders would share one worktree, so their commands could observe each other's half-finished edits or duplicate targeted runs. `blockedBy` constrains the order: a task blocked by Task N is dispatched only after Task N's coder returns `status: "success"` in this pass, or when Task N is already `complete` in workflow-state.
 
@@ -278,28 +297,35 @@ agent file relative to this skill directory, the consumer repository, or the
 current working directory. The scout is **advisory**, not a gate — a scout
 failure must never block the coder dispatch.
 
-1. **Resolve bundles.** Call the `inject-context` Python helper using only
-   installed build-plugin paths:
+1. **Resolve selected-repository context.** Use the approved `REPO_NAME`, or derive it
+   from `REPO_ROOT` when absent. Reuse an already supplied selected nested index;
+   otherwise read only `REPO_ROOT/context/<REPO_NAME>/index.yml` once when present
+   and retain it as `CONTEXT_INDEX` (`None` when absent). Do not probe other repos.
+   Apply local aliases and deduplication through the installed helper:
    ```python
    import sys
+   import yaml
    sys.path.insert(0, MAKATO_BUILD_ROOT + '/shared')
-   from inject_context import resolve_bundles
+   from inject_context import resolve_bundles, resolve_context_paths
    rules, warning = resolve_bundles(
        task['files'],
        yaml.safe_load(open(MAKATO_BUILD_ROOT + '/config/context-bundles.yml')),
    )
+   rules = resolve_context_paths(REPO_ROOT, REPO_NAME, rules, index=CONTEXT_INDEX)
    ```
-   The returned relative `rules` are target-repository paths; the scout
-   resolves them beneath `REPO_ROOT` and only reads existing files. On
+   The returned canonical `rules` are target-repository paths; the scout resolves
+   them beneath `REPO_ROOT`. An unreadable/malformed selected index is not permission
+   to drop its hard rules silently; use the existing advisory resolution-miss path.
+   On
    `BundleResolutionError` with `halt_code == "HALT-006"`: skip the scout
    entirely, log a `warn` JSONL entry (`step: "scout-skipped"`,
    `reason: "halt-006-bundle-config"`), and dispatch `coder` without
    `SCOUT_SUMMARY`. The HALT-006 propagates to the PO-agent through
    `knowledge-scout`'s pre-existing Step 0 path; this skill does not re-emit it.
-2. **Dispatch scout** with: `TASK_DESCRIPTION` (the task's title +
-   one-line elaboration verbatim from `plan.md`), `CHANGED_FILES` (the
-   task's `**Files:**` list), `BUNDLE_RULES` (the `rules` list from step 1,
-   with `{repo}` substituted), `REPO_ROOT`, `WORKTREE_PATH` (forwarded
+2. **Dispatch scout** with: `TASK_DESCRIPTION` (the selected task's title and
+   original elaboration from `PLAN_TASKS`), `CHANGED_FILES` (its `files`),
+   `BUNDLE_RULES` (the resolved `rules` list from step 1), `REPO_ROOT`,
+   `WORKTREE_PATH` (forwarded
    verbatim — the scout resolves target files beneath this worktree), and
    `MAKATO_BUILD_ROOT` (forwarded so suite-owned contract references remain
    installed-root absolute). Missing predicted files are greenfield/advisory
@@ -420,8 +446,9 @@ For stories where the tracer bullet ran (Step 5): each task's GREEN phase replac
 Carry the Step 3 baseline result forward for `build-verify`. Build a
 deduplicated `CHANGED_FILES` set from the tracer stub and test paths written in
 Step 5, plus `files_changed` and `tests_written` from every accepted coder R1.
-Pass the Step 3 baseline and `CHANGED_FILES` to the downstream
-`build-verify` dispatch. Do not run a suite, integration suite, coverage, or
+Pass the Step 3 baseline, `CHANGED_FILES`, and available `API_EVIDENCE`/source
+citations from coder results to downstream review/verification.
+Do not run a suite, integration suite, coverage, or
 repo-wide lint in this coordinator; `build-review` and `build-verify` own
 whole-change verification.
 

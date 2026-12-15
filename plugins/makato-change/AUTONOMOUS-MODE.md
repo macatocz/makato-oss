@@ -120,7 +120,7 @@ where `<N>` is the GitHub issue number (integer, no leading zeros). This file is
 **Write rules:**
 
 - `orchestrate` writes the file at Step 0.5 (initialization) and updates `current_phase` and `phases_complete` after each phase completes.
-- `orchestrate` writes `current_phase:"done"` when all phases reach terminal state.
+- `orchestrate` writes `current_phase:"done"` only from a fresh terminal `PHASE_RESULT`: `review_handoff` means the current feedback round is addressed and ready for re-review; `merged` means the PR is observed merged. Record the distinct outcome in R1/logs. Neither a handoff nor the `done` marker proves shipping or authorizes a merge.
 - No phase skill writes this file directly — `orchestrate` is the sole writer.
 
 ## Loop in-flight compatibility
@@ -146,7 +146,7 @@ specs/<issue-key>/workflow-state-<N>.json
 }
 ```
 
-**On terminal state (all phases done):** patch `current_phase` to `"done"` and set `updated_at`. The loop's poller reads `current_phase` to know when the issue is unblocked; clearing to `"done"` prevents re-dispatch of a completed run.
+**On a terminal review-round outcome (`review_handoff` or observed `merged`):** patch `current_phase` to `"done"` and set `updated_at` in both state files. The loop reads this marker to avoid re-dispatching the completed run; it is not a shipping verdict. New unaddressed feedback, incomplete evidence, or a closed-unmerged PR remains non-terminal. Autonomous runs awaiting human review return `partial` without marking the review phase complete.
 
 **On HALT:** patch `current_phase` to `"halted"`, set `halt_code` in `change-state-<N>.json`, and set `updated_at` in both files.
 
@@ -172,7 +172,7 @@ If `MAKATO_ORCHESTRATE_SHARED` is unset in autonomous mode, `orchestrate` logs a
 
 1. **Step 0.5 (start):** `${WORKTREE_SH} create --new-branch <KEY> <ISSUE_NUMBER> <REPO_NAME> <BRANCH_NAME>`. Store returned path in `change-state-<N>.json:.worktree_path`.
 2. **Each phase dispatch:** pass `WORKTREE_PATH` in the phase skill's context bundle.
-3. **Terminal state (done):** `${WORKTREE_SH} cleanup <KEY> <ISSUE_NUMBER>`.
+3. **Observed merged PR only:** `${WORKTREE_SH} cleanup <KEY> <ISSUE_NUMBER>`. Preserve the worktree on `review_handoff` or a human-review pause; never clean up merely because `current_phase` is `done`, and never merge the PR to reach cleanup.
 4. **Any HALT:** `${WORKTREE_SH} retain <KEY> <ISSUE_NUMBER> <HALT_CODE>` to preserve the worktree for inspection.
 
 **Contract with phase skills:** phase skills receive `WORKTREE_PATH` in their context bundle and MUST use it for all git operations and file edits, following the two-roots contract defined in `makato-build/AUTONOMOUS-MODE.md` § *Two roots, one contract*. Spec artifacts (`specs/<key>/`) live in `REPO_ROOT`; source-tree edits live in `WORKTREE_PATH`.
@@ -182,8 +182,8 @@ If `MAKATO_ORCHESTRATE_SHARED` is unset in autonomous mode, `orchestrate` logs a
 | Skill | Gate | Interactive behavior | Autonomous default |
 |-------|------|---------------------|-------------------|
 | `orchestrate` | Step 1 — issue key prompt | Asks user for issue key | Use CLI arg; HALT `MISSING_INPUT` if absent |
-| `orchestrate` | Step 4 — phase selection | AskUserQuestion with options | Auto-select recommended next phase |
-| `orchestrate` | Step 7 — loop-or-exit | Asks what to do next | Continue until all phases complete; exit on HALT |
+| `orchestrate` | Step 4 — phase selection | AskUserQuestion with options | Use `PHASE_RESULT.next_phase` for analyze/design/execute; return the Step 7 outcome instead of prompting or dispatching interactive-only resolve-review |
+| `orchestrate` | Step 7 — loop-or-exit | Asks what to do next | Refresh evidence after each producer; continue only with a safely dispatchable phase, return `partial` for human review/unknown evidence, and finish only on `review_handoff` or observed `merged`; exit on HALT |
 | `analyze` | Step 2.5 — repo discovery | AskUserQuestion for repo path | Use `REPO_ROOT` from bundle + auto-write `repositories.yml`; HALT-CH-001 if absent |
 | `analyze` | Step 8 — open questions | AskUserQuestion per question | Write non-critical questions to `deferred-questions.md`; HALT-CH-002 for critical blocking questions |
 | `design` | Step 3 — discovery preference | Asks guided vs exploratory | Auto-select guided mode |

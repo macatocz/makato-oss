@@ -4,10 +4,11 @@ description: >-
   Test and verify local web applications using the Playwright MCP browser —
   screenshots, functional checks, DOM inspection, console logs, UI debugging.
   Use when verifying a UI change works, checking for regressions, or debugging
-  frontend behaviour in a running app. Triggers: verify UI, screenshot, check
-  rendering, debug frontend, console errors, visual regression, DOM inspection,
-  browser check, webapp test.
-version: "1.2.0"
+  frontend behaviour in a running app. Not for authoring repeatable Playwright
+  suites — use e2e-testing-patterns. Triggers: verify UI, screenshot, check
+  rendering, debug frontend, console errors, DOM inspection, browser check,
+  webapp test.
+version: "1.3.0"
 metadata:
   last_updated: "2026-08-05"
 mcp_server: plugin:playwright
@@ -23,6 +24,8 @@ allowed-tools:
   - mcp__plugin_playwright_playwright__browser_console_messages
   - mcp__plugin_playwright_playwright__browser_network_requests
   - mcp__plugin_playwright_playwright__browser_evaluate
+  - mcp__plugin_playwright_playwright__browser_press_key
+  - mcp__plugin_playwright_playwright__browser_resize
   - mcp__plugin_playwright_playwright__browser_tabs
   - mcp__plugin_playwright_playwright__browser_find
   - Bash
@@ -33,6 +36,11 @@ allowed-tools:
 This skill is for **spot-checking a running app** — verifying a change worked,
 diagnosing a rendering bug, capturing evidence of current state. It is NOT for
 authoring repeatable test suites; use `e2e-testing-patterns` for that.
+
+Select this skill for a runtime/browser claim, not merely because a file mentions
+Playwright. Scope checks to the affected routes, states, supported viewports/themes,
+and shared consumers; a full device/browser matrix is required when the task or
+repository policy calls for it.
 
 The key practitioner insight: Playwright MCP's accessibility-tree tools
 (`browser_snapshot`, `browser_find`) and screenshot tools address different
@@ -226,6 +234,14 @@ For multi-step flows (login, navigate, fill form, submit):
 6. Repeat 3-5 for each step
 ```
 
+For UI changes, use `browser_press_key` for the affected keyboard paths (Tab/Shift+Tab,
+activation, and Escape where applicable), verifying visible focus and focus trapping/return.
+Use `browser_resize` to check changed responsive/touch layouts at supported viewports.
+Measure affected text/control contrast against the required WCAG level (AA minimum);
+an accessibility snapshot or screenshot alone cannot prove these checks.
+Check reduced-motion behavior when motion changed. Record actual browser/device,
+viewport, theme, and state; do not claim real-device coverage from emulation.
+
 ### Step 5: Check Console and Network on Failure
 
 When a UI state is wrong but no DOM explanation is visible:
@@ -248,6 +264,8 @@ Structure findings as:
 - **Failed**: what was missing or wrong, with snapshot excerpt or screenshot as evidence
 - **Reproduction**: exact steps to reproduce a failure
 - **Suspected cause**: DOM issue / API failure / auth / Shadow DOM constraint
+- **Unverified**: required browsers/devices/states or keyboard/focus/contrast checks that
+  could not be exercised, with the reason; never report missing evidence as a pass
 
 ---
 

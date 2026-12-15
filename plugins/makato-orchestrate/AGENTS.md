@@ -142,13 +142,6 @@ Skills and agents inside this plugin treat `--autonomous` as their default execu
 - `resolve-pr-conflict` runs inside the worktree when the outer loop detects a push rejection or CI rebase-check failure (GAP-016 / #45)
 - Sub-agents inherit the flag via the dispatch context bundle; they do not re-parse argv
 
-## Versioning
-
-- No `version` in `plugin.json` (repo versioned via release-please + git tags)
-- Skill versions: bumped in `SKILL.md` frontmatter per feature PR
-- Agent versions: bumped in agent frontmatter per feature PR
-- `CHANGELOG.md`: updated with each PR
-
 ## Infrastructure
 
 Two GitHub Actions workflows drive autonomous dispatch on a **self-hosted runner labelled `makato`**
@@ -175,5 +168,3 @@ move to In Progress — the authoritative mutex). `_pre_dispatch_plan_guard` run
 - [ ] PO-agent remains the sole writer of `workflow-state.json`
 - [ ] Skill emits JSONL log entries to `orchestrate.jsonl` (session start, each step, session end)
 - [ ] README Workflow section updated (new/changed skills/agents must document their step, input, output, HALT codes)
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-orchestrate): description`

@@ -2,15 +2,16 @@
 
 Documentation: https://langfuse.com/docs/api-and-data-platform/features/cli
 
-## Install
+## Tool selection
+
+Load for actual CLI/data access, not public docs. Use the consumer's installed/locked CLI version. `npx`/`bunx` examples below assume that pinned local package is already available; do not let either download an unpinned latest release. Installation or upgrade requires authorization and a selected version.
 
 ```bash
-# Run directly (recommended)
+# Use the existing pinned project installation
 npx langfuse-cli api <resource> <action>
 bunx langfuse-cli api <resource> <action>
 
-# Or install globally
-npm i -g langfuse-cli
+# Or use an already installed, version-checked executable
 langfuse api <resource> <action>
 ```
 
@@ -32,17 +33,9 @@ langfuse api <resource> <action> --curl
 
 ## Credentials
 
-Set these environment variables before every CLI invocation:
+Before an instance request, follow `credentials.md` to confirm the Cloud/self-hosted/e2e-local host and project, verify the three required environment variables, and check authentication without printing secrets. Do not hard-code a remote host or choose a Cloud region for the operator.
 
-```bash
-export LANGFUSE_PUBLIC_KEY=pk-lf-...
-export LANGFUSE_SECRET_KEY=sk-lf-...
-export LANGFUSE_HOST=http://localhost:3000   # primary: your self-hosted instance URL
-```
-
-`LANGFUSE_HOST` is the primary configuration variable. It must point to your
-self-hosted instance (e.g. `http://localhost:3000` for local dev). Do not
-hard-code any cloud provider hostname.
+Only read-only list/get/schema/help operations are authorized by default. Previewing a mutation does not authorize executing it. Do not print a `--curl` preview containing credentials or private payloads.
 
 ## Tips
 

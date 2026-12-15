@@ -4,11 +4,11 @@ description: >-
   Create Architecture Design Documents from PRD output — architecture, technical
   design, system context, component design, API design, data model, security,
   deployment, test strategy. Use after PRD is approved.
-version: "1.1.0"
+version: "1.2.0"
 argument-hint: "[slug]"
 allowed-tools: Bash
 metadata:
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-15"
 ---
 
 # Create Architecture
@@ -36,7 +36,9 @@ technical decisions, and operational strategy. No external side-effects.
 
 ## Anti-Patterns
 
-Load @references/anti-patterns.md — failure modes to avoid during architecture design.
+Apply the controls at their decision points below. Load @references/anti-patterns.md
+only when an observed architecture risk needs clarification; skip it for established
+decisions and ordinary artifact setup.
 
 ---
 
@@ -130,24 +132,21 @@ for approval, emit a `changes[]` summary).
 
 ### Step 2: Repository Identification & Codebase Research
 
-#### 2.1: Confirm and Expand Repositories
+#### 2.1: Carry Forward Repository Scope
 
-Always ask about repositories, even if `repositories.yml` exists from the PRD phase.
-Architects identify repos the PO may not have known about.
+Use the approved repository list from `repositories.yml` and prior decisions without
+asking for it again. If no approved list exists, ask which repositories the feature
+affects and record the confirmed identities/roots.
 
-**If repos exist**: "PRD identified {repos}. From a technical perspective, are there
-additional repositories affected? Think about: shared libraries, infrastructure repos,
-deployment configs, data pipelines. Any to remove?"
-
-**If no repos**: "Which repositories does this feature affect? Consider: data layer,
-API layer, UI, shared libraries, infrastructure, deployment."
-
-Store confirmed + expanded list for `repositories.yml` output.
+If research reveals a missing dependency or contradicts the list, show that evidence and
+ask only about the proposed addition/removal. Do not silently expand research scope:
+approval for the PRD does not approve a new repository or a different design decision.
+Preserve the unchanged list in `repositories.yml`.
 
 #### 2.2: Codebase Research
 
-Spawn the `context-scout` agent per identified repository. Research focus for
-architecture:
+Spawn `context-scout` once per approved repository, passing its explicit `REPO_ROOT`
+and `REPO_NAME`. Do not scan unrelated repositories. Research focus:
 
 - Existing architecture patterns and conventions (how similar features are built)
 - Integration points, service boundaries, middleware layers
@@ -166,41 +165,42 @@ Display brief summary:
 
 ### Step 3: Architecture Interview
 
-MANDATORY: Load @references/interview-rounds.md now for the full question bank.
-Do NOT load it before this step — it is unused during artifact setup and validation.
+Build a coverage map from the PRD/NFRs, `decisions.md`, existing design (in Refine mode),
+and confirmed research: each applicable design concern is **covered**, **contradictory**,
+or **missing**. Reuse covered answers with their source; do not turn them into confirmation
+questions. A prior approval covers that recorded decision only.
 
-Comprehensive interview targeting lead architects and team architects. Every design.md
-section MUST trace back to either (a) a direct interview answer, (b) PRD content, or
-(c) confirmed context-scout findings.
-The AI MUST NOT generate content for a section without explicit input.
+Ask only about contradictions, uncovered NFR approaches, material risks, or evidenced
+scope changes. Use one decision at a time; resolve factual questions from current
+repository evidence first. Every design section must trace to a direct answer, the PRD,
+an established decision, or confirmed context-scout findings. Do not invent content.
 
-Conduct the three rounds in `references/interview-rounds.md` in order (System Context,
-Design Decisions, Operations). All rounds always run; Round 3 depth varies by scope.
+If a missing concern needs a question prompt, load @references/interview-rounds.md and
+select the applicable topic. Skip the bank when the concrete question is already clear;
+its three topic groups are not mandatory interview rounds.
 
-**Round 1 (System Context):** Before asking Round 1 questions, load any architecture diagrams and system context documents catalogued from `reference/` in Step 1.2 — these inform integration point and boundary questions.
+Load catalogued `reference/` content only to answer an identified gap:
 
-**Round 2 (Design Decisions):** Before asking Round 2 questions, load any API specs, DB schemas, and T-shirt sizing documents catalogued from `reference/` in Step 1.2 — these ground technical decision questions in existing constraints.
+- **System Context:** the relevant diagram or boundary document
+- **Design Decisions:** the relevant API contract, schema, or sizing evidence
+- **Operations:** the relevant deployment/infrastructure document or SLA baseline
 
-**Round 3 (Operations):** Before asking Round 3 questions, load any deployment specs and infrastructure documents catalogued from `reference/` in Step 1.2 — these surface operational constraints and SLA baselines.
+Do not load every document of a type or revisit a covered group to complete a checklist.
+In Refine mode, ask only about changed/affected concerns and preserve untouched sections.
 
-#### Expert Heuristics (non-obvious practitioner rules applied across all rounds)
+#### Required Coverage, Not Required Questions
 
-**Reject vague architecture vocabulary immediately — do not record it as an answer.**
-"Microservices", "cache", "event-driven", "scalable" describe incompatible designs.
-Accepting them produces a design doc that reads coherent but decides nothing.
-Push back inline: see `references/architecture-quality.md` Anti-Patterns table for the
-exact push-back question per vague term. Only record a concrete answer.
+- Ground every technical choice in a constraint, integration point, or PRD NFR. If that
+  link is missing, ask what drives it before recording the choice.
+- A vague term such as "cache" is not a decision when its missing specifics affect
+  correctness. Ask for the needed specifics or park the gap. Load
+  @references/architecture-quality.md only if its push-back examples are needed.
+- Check security coverage for every feature: inherited authn/authz, data sensitivity,
+  and applicable PRD compliance requirements. Ask only about missing or contradictory
+  controls; record evidenced non-applicability rather than inventing requirements.
 
-**Cross-round connection: link Round 2 decisions back to Round 1 constraints.**
-A technical decision (e.g., "use Kafka for events") not grounded in a Round 1 constraint
-or integration point is a free-floating choice the grill will tear apart. After each Round
-2 answer, check: "Does this trace to a constraint, integration point, or PRD NFR?"
-If not, ask what drives the choice before recording it.
-
-**Security is mandatory regardless of how the architect frames the feature.**
-Every feature has an auth mechanism, a data sensitivity classification, and at least
-one compliance angle from the PRD NFRs. If the architect says "no special security
-requirements", probe the data model and user roles — they will reveal requirements.
+Finish the interview when applicable concerns have an evidenced answer or a Q# with
+priority and blocking consequences. Do not infer a new approval from covered evidence.
 
 #### Parking Unanswerable Questions
 
@@ -258,16 +258,16 @@ feed directly into design document generation.
 Dispatch the `doc-writer` agent to write `specs/{folder}/design.md`.
 
 MANDATORY: Load @references/architecture-quality.md now (decision format, NFR mapping rules,
-anti-patterns, required sections, boundary rule). Do NOT load before Step 5 — it is
-irrelevant during the interview and would inflate context for no gain.
+anti-patterns, required sections, boundary rule). Reuse it if already loaded for an
+interview gap; do not reread unchanged guidance.
 
 Pass to the doc-writer:
 
 - PRD content (goals, NFRs, scope, story sketches — for context and NFR mapping)
-- Interview results (all 3 rounds)
+- Source-backed coverage map and answers to uncovered/contradictory concerns
 - Grill decisions (resolved and referenced by ID)
 - Codebase research findings (patterns, constraints, existing architecture)
-- Technical reference documents (converted attachments from reference/)
+- Technical reference evidence selected for actual gaps, not the entire attachment folder
 - Template: load `templates/design-template.md`
 
 **Key principle**: The design doc implements the PRD's "what" with "how". Reference
@@ -300,8 +300,8 @@ real user-provided content — not AI assumptions.
 
 For each design.md section, check its data source:
 
-- **User-confirmed**: content came from interview answer, PRD, or context-scout
-  findings ✓
+- **User-confirmed**: content traces to a direct answer, the PRD, an established
+  design/decision, or confirmed context-scout findings, with current provenance ✓
 - **Pending**: marked `[PENDING: Q#]` — parked question, awaiting answer
 - **Empty**: section was not applicable for this feature — omitted ✓
 - **AI-assumed**: content was generated without explicit input ✗
@@ -436,6 +436,8 @@ AskUserQuestion:
 If approved: replace `**Status**: Draft` with `**Status**: Approved` in design.md.
 Block approval if critical sections (security, data model, component design) are still
 `[PENDING: Q#]`.
+Prior PRD/repository approval, parked questions, silence, or a headless run cannot supply
+this design approval. If confirmation is unavailable, keep Draft and return to the coordinator.
 
 Display completion with next-step routing:
 

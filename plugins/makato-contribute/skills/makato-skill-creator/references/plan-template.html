@@ -355,7 +355,7 @@ li { margin: 0.4rem 0; font-size: 14px; line-height: 1.6; }
         <div class="feedback-panel">
           <div class="feedback-panel-label">Your feedback</div>
           <textarea data-section="Goal Alignment" placeholder="Any concerns about fit? Should the framing change?"></textarea>
-          <div class="feedback-hint">Leave empty to approve as-is</div>
+          <div class="feedback-hint">Comments optional; explicit approval is required before Build</div>
         </div>
       </div>
     </div>
@@ -377,24 +377,25 @@ version: "1.0.0"
         <div class="feedback-panel">
           <div class="feedback-panel-label">Your feedback</div>
           <textarea data-section="Skill Identity" placeholder="Name OK? Description clear? Trigger words embedded well?"></textarea>
-          <div class="feedback-hint">Leave empty to approve as-is</div>
+          <div class="feedback-hint">Comments optional; explicit approval is required before Build</div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- SLIDE 3: Workflow -->
+  <!-- SLIDE 3: Rules, Routing, or Workflow; retain WORKFLOW_STEPS_HTML for compatibility -->
   <div class="slide" data-slide="2">
     <div class="slide-content full-width">
       <div class="slide-main">
-        <div class="slide-label">Workflow</div>
-        <h1 class="slide-title">Execution Steps</h1>
+        <div class="slide-label">Rules, Routing, or Workflow</div>
+        <h1 class="slide-title">Smallest Complete Form</h1>
         <div class="slide-body">
+          <p>Explain why this skill needs rules, a router, or ordered state transitions. Preserve its inputs, outputs, approvals, and failure behavior; do not invent steps.</p>
           {{WORKFLOW_STEPS_HTML}}
         </div>
         <div class="slide-feedback-bottom">
-          <label>Feedback on workflow</label>
-          <textarea data-section="Workflow" placeholder="Missing steps? Wrong order? Steps too vague or too detailed?"></textarea>
+          <label>Feedback on the skill's form</label>
+          <textarea data-section="Workflow" placeholder="Does this form fit? Missing controls or unnecessary steps?"></textarea>
         </div>
       </div>
     </div>
@@ -405,19 +406,20 @@ version: "1.0.0"
     <div class="slide-content">
       <div class="slide-main">
         <div class="slide-label">References</div>
-        <h1 class="slide-title">Reference Files</h1>
+        <h1 class="slide-title">References &amp; Templates, if Needed</h1>
         <table>
           <thead><tr><th>File</th><th>Purpose</th></tr></thead>
           <tbody>
             {{REFERENCES_TABLE_ROWS}}
           </tbody>
         </table>
+        <p>For each reference, name the evidence gap that triggers a read and when it is skipped. State “none” when no reference or template is needed.</p>
       </div>
       <div class="slide-sidebar">
         <div class="feedback-panel">
           <div class="feedback-panel-label">Your feedback</div>
           <textarea data-section="References" placeholder="Missing knowledge? Unnecessary files? Content concerns?"></textarea>
-          <div class="feedback-hint">Leave empty to approve as-is</div>
+          <div class="feedback-hint">Comments optional; explicit approval is required before Build</div>
         </div>
       </div>
     </div>
@@ -435,7 +437,7 @@ version: "1.0.0"
         <div class="feedback-panel">
           <div class="feedback-panel-label">Your feedback</div>
           <textarea data-section="File Tree" placeholder="Missing directories? Rename suggestions?"></textarea>
-          <div class="feedback-hint">Leave empty to approve as-is</div>
+          <div class="feedback-hint">Comments optional; explicit approval is required before Build</div>
         </div>
       </div>
     </div>
@@ -457,7 +459,7 @@ version: "1.0.0"
         <div class="feedback-panel">
           <div class="feedback-panel-label">Your feedback</div>
           <textarea data-section="Validation" placeholder="Additional checks needed?"></textarea>
-          <div class="feedback-hint">Leave empty to approve as-is</div>
+          <div class="feedback-hint">Comments optional; explicit approval is required before Build</div>
         </div>
       </div>
     </div>
@@ -574,7 +576,7 @@ function copyFeedback() {
   textareas.forEach(ta => {
     if (ta.value.trim()) { hasContent = true; feedback += `## ${ta.dataset.section}\n${ta.value.trim()}\n\n`; }
   });
-  if (!hasContent) feedback += '_No comments — plan approved as-is._\n';
+  if (!hasContent) feedback += '_No comments. Explicit approval is still required before Build._\n';
   navigator.clipboard.writeText(feedback).then(() => {
     const status = document.getElementById('copy-status');
     status.style.display = 'inline';

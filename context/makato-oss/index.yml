@@ -1,13 +1,16 @@
 # context-scout navigation index for the makato-oss repo.
 #
-# context-scout reads this file first (Step 2) to narrow scope before scanning:
-# it matches a feature's KEYWORDS against each entry's `keywords`, then reads
-# only the `path` files whose entry matched. Absent this index, the scout falls
-# back to scanning every directory. Keep `keywords` broad enough to catch
-# synonyms; keep `tier` aligned with context-scout's relevance tiers
-# (critical | high | medium).
+# Scouts resolve this selected repository's index once, merge matching paths
+# with bundle rules, and read each canonical path once. `always` entries are
+# mandatory regardless of keywords or whether a specs index exists. A hit here
+# does not trigger a second flat-index lookup or a broad directory scan.
 
 repo: makato-oss
+
+# Only this repository stores its bundle pattern rules under standards/.
+# Other repositories retain the registry's codebase/patterns.md convention.
+rule_aliases:
+  codebase/patterns.md: standards/patterns.md
 
 entries:
   - path: product/vision.md
@@ -16,11 +19,12 @@ entries:
     summary: >-
       Suite mission, spec-driven + autonomous-by-default themes, skill-routing,
       harness-independence direction. Always relevant for brainstorming/PRD.
-    keywords: [product, vision, mission, roadmap, strategy, autonomous, spec-driven, skill-routing, harness]
+    keywords: [product, vision, mission, roadmap, strategy, autonomous, spec-driven, skill-routing, harness, brainstorming, prd]
 
   - path: harness/golden-rules.md
     type: harness
     tier: critical
+    always: true
     summary: >-
       Non-negotiable boundaries: plugin isolation (no cross-plugin ../.. paths),
       autonomous loop safety (HALT check, sole workflow-state writer), provenance

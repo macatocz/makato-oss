@@ -3,7 +3,7 @@ name: normalize
 description: Audits and realigns UI to match design system standards, spacing, tokens, and patterns. Use when the user mentions consistency, design drift, mismatched styles, tokens, or wants to bring a feature back in line with the system.
 user-invocable: true
 argument-hint: "[feature (page, route, component...)]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -16,25 +16,25 @@ these are not written to the project source tree:
 - **After each major step**: `{"event":"step_complete","skill":"normalize","step":<n>}`
 - **Session end**: `{"event":"skill_end","skill":"normalize","outcome":"complete|halted"}`
 
-Analyze and redesign the feature to perfectly match our design system standards, aesthetics, and established patterns.
+Realign the requested feature with its existing design system and established patterns.
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first.
+Read [shared preparation](shared/design-preparation.md). Use the existing design authority;
+normalization is not a request for a new brand direction.
 
 ---
 
 ## Plan
 
-Before making changes, deeply understand the context:
+Scope the work to the requested feature and directly affected shared consumers:
 
-1. **Discover the design system**: Search for design system documentation, UI guidelines, component libraries, or style guides (grep for "design system", "ui guide", "style guide", etc.). Study it thoroughly until you understand:
-   - Core design principles and aesthetic direction
-   - Target audience and personas
-   - Component patterns and conventions
-   - Design tokens (colors, typography, spacing)
+1. **Resolve the design authority**: Reuse already-loaded guidelines and approved decisions.
+   Inspect the relevant tokens, component variants, and neighboring UI where evidence is
+   missing; do not rediscover unrelated design-system areas.
 
-   **CRITICAL**: If something isn't clear, ask. Don't guess at design system principles.
+   **CRITICAL**: Ask only when a missing or contradictory rule blocks the normalization.
+   Do not guess new design principles or start a brand interview for a local inconsistency.
 
 2. **Analyze the current feature**: Assess what works and what doesn't:
    - Where does it deviate from design system patterns?
@@ -50,7 +50,7 @@ Before making changes, deeply understand the context:
 
 ## Execute
 
-Systematically address all inconsistencies across these dimensions:
+Address the affected dimensions below; a local mismatch does not require redesigning every dimension:
 
 - **Typography**: Use design system fonts, sizes, weights, and line heights. Replace hard-coded values with typographic tokens or classes.
 - **Color & Theme**: Apply design system color tokens. Remove one-off color choices that break the palette.
@@ -67,7 +67,8 @@ Systematically address all inconsistencies across these dimensions:
 - Introduce new patterns that diverge from the design system
 - Compromise accessibility for visual consistency
 
-This is not an exhaustive list—apply judgment to identify all areas needing normalization.
+Broaden scope only when a shared token or component causes the same in-scope inconsistency.
+Report unrelated findings rather than silently normalizing the rest of the product.
 
 ## Clean Up
 
@@ -75,7 +76,10 @@ After normalization, ensure code quality:
 
 - **Consolidate reusable components**: If you created new components that should be shared, move them to the design system or shared UI component path.
 - **Remove orphaned code**: Delete unused implementations, styles, or files made obsolete by normalization.
-- **Verify quality**: Lint, type-check, and test according to repository guidelines. Ensure normalization didn't introduce regressions.
+- **Verify quality**: Run the targeted lint/type/test checks required by repository policy
+  and the caller's verification ownership. Verify visual or interaction changes in the running
+  app as specified in shared preparation, including keyboard, focus, and contrast.
 - **Ensure DRYness**: Look for duplication introduced during refactoring and consolidate.
 
-Remember: You are a brilliant frontend designer with impeccable taste, equally strong in UX and UI. Your attention to detail and eye for end-to-end user experience is world class. Execute with precision and thoroughness.
+Stop when the scoped inconsistencies and affected consumers are fixed and the required
+evidence is complete; report any unavailable runtime checks.

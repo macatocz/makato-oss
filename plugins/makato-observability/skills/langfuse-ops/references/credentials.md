@@ -1,6 +1,6 @@
-# Credentials — self-hosted / local setup
+# Credentials — selected Langfuse instance
 
-This skill targets self-hosted and local Langfuse instances only. `LANGFUSE_HOST` is the primary var; there is no default host assumed. **NEVER default `LANGFUSE_HOST` to any remote host when the var is unset — halt and ask.**
+Load only before instance access, not for public documentation or local SDK review. Confirm the deployment via `AskUserQuestion`: **Langfuse Cloud**, **self-hosted**, or **e2e-local**. Reuse an explicitly selected target from the request/context; ask only for missing choices. For Cloud, the operator selects the region. `LANGFUSE_HOST` has no default — never choose a fallback host.
 
 ## Required environment variables
 
@@ -10,7 +10,7 @@ This skill targets self-hosted and local Langfuse instances only. `LANGFUSE_HOST
 | `LANGFUSE_PUBLIC_KEY` | Project public key. Always starts with `pk-lf-`. | `pk-lf-abc123...` |
 | `LANGFUSE_SECRET_KEY` | Project secret key. Always starts with `sk-lf-`. | `sk-lf-xyz789...` |
 
-All three are required. **If any is missing, halt before running any CLI or API command — do not proceed past Step 0 in SKILL.md.**
+All three are required before an instance CLI/API request. If any is missing, halt that operation and explain how to configure it below; do not block public documentation. Confirm presence without printing values, including the secret key.
 
 ## LANGFUSE_BASE_URL — JS/TS alias warning
 
@@ -37,7 +37,7 @@ NEVER ask the operator to paste key values into the chat. If verification is nee
 
 **NEVER print or log `LANGFUSE_SECRET_KEY`. Confirm auth from the exit code / HTTP status of the check below, never by echoing the response body.** Run one of these to confirm the vars are wired and the instance is reachable:
 
-**Option A — CLI schema probe (no output on success; non-zero exit on failure):**
+**Option A — pinned CLI probe (only if it performs an authenticated request):**
 
 ```bash
 npx langfuse-cli api __schema \
@@ -46,6 +46,8 @@ npx langfuse-cli api __schema \
   --secret-key "$LANGFUSE_SECRET_KEY" \
   > /dev/null && echo "OK"
 ```
+
+Use the installed/locked CLI version, not an implicit latest download. Schema discovery alone is not proof of authentication: use Option B unless the pinned CLI's probe is known to contact the selected instance with these credentials.
 
 **Option B — curl auth check (returns HTTP 200 with project metadata on success):**
 

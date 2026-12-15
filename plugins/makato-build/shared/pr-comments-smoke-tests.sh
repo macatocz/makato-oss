@@ -148,22 +148,10 @@ assert "AUTONOMOUS-MODE.md Step 5 row reflects scope-guard policy" \
 assert "AUTONOMOUS-MODE.md Step 5a row added for STRUCTURAL flow" \
   contains_F "$AUTONOMOUS_MD" "Step 5a — STRUCTURAL handling"
 
-# --- J. Review-feedback promotion (Step 5b + Step 6a) ---
-
-assert "SKILL.md version bumped to at least 1.6.0" \
-  contains "$SKILL_MD" '^version: "1\.[6-9]\.'
-
-assert "SKILL.md documents Step 5b heading" \
-  contains_F "$SKILL_MD" 'Step 5b'
+# --- J. Learning persistence/proposal safety contracts ---------------------
 
 assert "SKILL.md documents write-lessons.sh call-site" \
   contains_F "$SKILL_MD" 'write-lessons.sh'
-
-assert "SKILL.md documents Step 6a heading" \
-  contains_F "$SKILL_MD" 'Step 6a'
-
-assert "SKILL.md documents RECURRENCE_THRESHOLD constant" \
-  contains_F "$SKILL_MD" 'RECURRENCE_THRESHOLD'
 
 assert "SKILL.md documents type:harness issue creation" \
   contains_F "$SKILL_MD" 'type:harness'

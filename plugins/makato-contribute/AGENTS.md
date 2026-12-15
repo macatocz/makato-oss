@@ -73,17 +73,8 @@ makato-contribute/
 └── README.md
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- Agent versions: bumped in agent frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Helps contributors produce correct plugins
 - [ ] Generated output matches current makato conventions
 - [ ] Skills are self-contained
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-contribute): description`

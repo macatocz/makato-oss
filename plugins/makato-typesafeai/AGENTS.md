@@ -60,16 +60,8 @@ makato-typesafeai/
 └── README.md
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves TypeSafe System One integration guidance
 - [ ] Skills link to live TypeSafe docs as authoritative source
 - [ ] Skills are self-contained
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-typesafeai): description`

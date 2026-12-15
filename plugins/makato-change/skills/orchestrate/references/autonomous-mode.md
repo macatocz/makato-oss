@@ -39,7 +39,7 @@ If none hold, the skill runs in **interactive mode**.
 |------|---------------------|-------------------|
 | Step 1 — issue key prompt | Asks user for issue key | Use CLI arg; HALT `MISSING_INPUT` if absent |
 | Step 4 — phase selection | AskUserQuestion with options | Auto-select recommended next phase |
-| Step 7 — loop-or-exit | Asks what to do next | Continue until all phases complete; exit on any HALT |
+| Step 7 — loop-or-exit | Asks what to do next | Continue analyze/design/execute; finish with a review-round handoff or observed merge, return partial for outstanding human review, exit on HALT |
 
 For per-skill gate defaults (analyze, design, execute), see the full canonical source.
 
@@ -56,6 +56,12 @@ Phase skills MUST NOT forward `--autonomous` on their own internal agent dispatc
 ## Skills NOT in scope
 
 - `resolve-review` — requires human judgment on PR feedback; the interactivity is the work itself. The PO-agent invokes it only when a human reviewer has already left comments. Automating it without a human reviewer in the loop adds no value.
+
+An unaddressed review comment returns R1 `partial`, `current_phase:"resolve-review"`,
+with the worktree retained. Do not call the interactive resolver or mark the run done.
+An open PR with no outstanding response work may finish the current round as
+`outcome:"review_handoff"`; this is not merge/shipment. Only a live merged PR produces
+`outcome:"merged"` and permits the existing merged-worktree cleanup.
 
 ## Phase state file
 
@@ -80,7 +86,7 @@ Every autonomous `orchestrate` run maintains `specs/<issue-key>/change-state-<N>
 }
 ```
 
-**Write rules:** `orchestrate` is the sole writer of this file. No phase skill writes it directly. `orchestrate` updates `current_phase` and `phases_complete` after each phase completes, writes `current_phase:"done"` at terminal state.
+**Write rules:** `orchestrate` is the sole writer of this file. No phase skill writes it directly. Update `current_phase` and verified `phases_complete` after a producer; write `current_phase:"done"` only for the reducer's terminal review handoff or observed merged outcome. Keep those outcomes distinct in R1/audit; do not change the persisted schema to imply shipment.
 
 ## R1 return envelope
 
@@ -98,7 +104,9 @@ Minimum fields — **mandatory** in autonomous mode, **optional** in interactive
     "current_phase": "<phase>",
     "phases_complete": [],
     "halt_code": null,
-    "degraded_confidence": false
+    "degraded_confidence": false,
+    "outcome": "review_handoff | merged | null",
+    "pr_state": "OPEN | CLOSED | MERGED | null"
   }
 }
 ```
