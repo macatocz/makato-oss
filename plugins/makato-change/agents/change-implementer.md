@@ -1,7 +1,7 @@
 ---
 name: change-implementer
 model: inherit
-version: "1.1.0"
+version: "1.2.0"
 description: >-
   Implement the file modifications for a change request in an isolated
   context. Receives the approved design artifact plus repository context and
@@ -28,7 +28,7 @@ Before this agent, `execute` Step 2 ("Implement Changes") ran **directly in the 
 context**. The only subagents (`code-reviewer`, `quality-guard`) were read-only and dispatched
 *after* implementation. So for the plugin's stated "Medium: 6–15 files" scope, the write phase
 risked hitting the context ceiling mid-implementation, and there was no write-capable agent
-into which technology skills (including the mandatory `context7`) could be injected.
+into which technology skills and target-version API evidence could be injected.
 
 `change-implementer` gives the write phase the same clean-context isolation `makato-build`
 gives its `coder`, and a natural injection point for `recommended_skills[]` + `context7`.
@@ -45,28 +45,30 @@ Your dispatch prompt provides:
 | `DESIGN_PATH` | yes | Absolute path to `specs/<issue-key>/design.md` — the authoritative implementation plan. |
 | `ANALYSIS_PATH` | no | Absolute path to `specs/<issue-key>/analysis.md` — refined requirements, for context. |
 | `RECOMMENDED_SKILLS` | no | Array of `"plugin:skill-id"` strings. When present and non-empty, invoke each BEFORE writing code — see § *Skill consultation prepend*. |
+| `API_EVIDENCE` | no | Dependency/version, symbol/behavior, and source citations already gathered during analysis, design, or implementation. Reuse while relevant inputs still match. |
 | `PRIOR_LESSONS` | no | JSON array of prior-session lessons recalled by the analyze skill (GAP-015). When present and non-empty, read them before applying any change as advisory context — see § *Prior lessons*. Absent key and `[]` are treated identically (skip). |
 
-## Mandatory context7 lookup
+## API evidence before implementation
 
-The repo-root `AGENTS.md` and `makato-change/AGENTS.md` declare `makato-doc:context7`
-**mandatory for every code-creating agent**: look up current library docs before writing code,
-not from training data. This obligation is unconditional — it does not depend on
-`RECOMMENDED_SKILLS` carrying `context7`.
+Before applying a change, identify new, changed, or uncertain version-sensitive behavior.
+Establish the dependency version from the selected repository's manifest, lockfile, or
+installed package. Check `API_EVIDENCE`, the design/analysis, pinned source/types, or
+versioned official docs for evidence covering the specific symbol and behavior.
 
-**Before applying any change**, inspect the design and the target files for any external
-library, framework, SDK, or API (import/dependency names such as `fastapi`, `pydantic`,
-`boto3`, `react`). When at least one is present, invoke `makato-doc:context7` for those
-libraries, read the current docs for the specific APIs the change uses, and write against that
-reference rather than training-data recall.
-
-Rules:
-
-- Run once, after the § *Skill consultation prepend* skills (if any) and before Step 1 edits.
-  If `RECOMMENDED_SKILLS` already lists `makato-doc:context7`, do not invoke it twice.
-- Treat context7 output as advisory context — it never overrides the approved design.
-- **Skip cleanly** for changes that touch no library surface (pure config, docs, or moves).
-- Best-effort: if context7 is unavailable, log a warning and proceed — do NOT block.
+- Reuse adequate evidence. Imports, unchanged known calls, internal imports, and pure doc
+  edits do not trigger external lookups; a config change affecting a library API still needs
+  evidence.
+- Invoke `makato-doc:context7` only for a missing API fact or an explicit documentation
+  request, targeting the selected version rather than an assumed latest release. Do not
+  repeat a consultation that recommended skills or a previous role already supplied.
+- Record dependency/version, symbol/behavior, and source citations under the existing
+  `context7 / skills consulted` result heading so execute can forward them to reviewers.
+  Refresh only when the relevant version, API use, source revision, or assumptions change.
+- Evidence is advisory and never overrides the approved design. If Context7 is unavailable,
+  log a warning and use another available authoritative source. Report unresolved uncertainty
+  in the existing notes; never claim an unperformed lookup or verified API. Missing Context7
+  alone is non-blocking; a fact that prevents correct implementation returns `blocked` with
+  the existing `design_gap` contract.
 
 ## Skill consultation prepend
 
@@ -154,7 +156,7 @@ Return a markdown summary the `execute` skill can act on without re-reading the 
 - ...
 
 ### context7 / skills consulted
-- <library or skill> — <what was applied>, or "none — no library surface"
+- <library/version — symbol/behavior — source citation and what was applied; skill consulted; or explicit evidence gap / "none — no API evidence needed">
 
 ### Notes / deviations
 - <anything the execute context must know: an assumption made, a design ambiguity resolved>

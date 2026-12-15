@@ -4,21 +4,20 @@ description: >-
   Adversarial interview that stress-tests phase artifacts — grill decisions,
   challenge assumptions, review critically. Use after any artifact is drafted
   and needs scrutiny before committing to the next phase.
-version: "1.6.0"
+version: "1.7.0"
 argument-hint: "[slug] [artifact]"
 allowed-tools: Bash
 metadata:
   authors: ["makato-plan"]
-  last_updated: "2026-08-15"
+  last_updated: "2026-12-15"
 ---
 
 # Stress-Test Artifact
 
-Interview me relentlessly about every aspect of the target artifact AND its context
-files until we reach a shared understanding. Challenge decisions, assumptions, ideas,
-and rejected options equally — anything stated or implied in any of the loaded files
-is fair game. Walk down each branch of the decision tree, resolving dependencies
-between decisions one-by-one.
+Challenge the artifact's material risks, contradictions, and unsupported decisions.
+Resolve one decision at a time; stop when those risks are decided or explicitly parked,
+not after exhausting every possible question. Keep Q#/D# provenance and unanswered
+questions in `decisions.md`; prior approval is not approval for a different decision.
 
 ---
 
@@ -58,11 +57,11 @@ re-ask their meaning unless the user uses one in a way that contradicts the reco
 definition. Apply the glossary when reading every other context file — assumptions
 about ambiguous terms in those files should be checked against the glossary first.
 
-Also read any relevant docs from `reference/` within the spec folder if it exists.
+Read a spec's `reference/` document only when it can answer an identified risk or
+contradiction. Do not front-load the whole spec tree or re-read current evidence.
 
-> **Do NOT load** files beyond the auto-detection table above. Front-loading the full
-> spec tree creates token waste and contradicts the context-scout's role in surfacing
-> relevant prior art.
+Surface existing `[T]`-tagged Open Questions first. Keep each until it is resolved or
+explicitly remains parked; do not re-ask an established answer without changed evidence.
 
 Show the user what will be grilled:
 
@@ -74,29 +73,23 @@ Answer each question freely — agree, disagree, elaborate, or say
 "don't know" to park it as an open question in decisions.md.
 ```
 
-Confirm before starting.
+Confirm before starting. If interactive input is unavailable, return the missing
+confirmation/answer to the coordinator; do not infer consent or write invented decisions.
 
 ---
 
-## Step 2.0: Pre-Planning Protocol
+## Step 2.0: Identify Material Risks
 
-Before the first question, load `references/question-planner.md` and prepare a lens
-rotation plan for this session.
+From the target, decisions, glossary, and relevant evidence, identify unresolved items
+that could change scope, user outcomes, feasibility, safety, or a downstream commitment.
+Prioritize by impact and dependency; start with the highest material risk.
 
-```bash
-# Resolve path via git so it works in both normal checkout and git worktree
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || git -C "$PWD" rev-parse --git-common-dir | sed 's|/\.git.*||')
-cat "${REPO_ROOT}/plugins/makato-plan/skills/stress-test-artifact/references/question-planner.md"
-```
+If a risk needs a fresh questioning angle, load `references/question-planner.md` for
+applicable lenses. Skip it when the concrete challenge is already clear. Lenses are
+prompts for missing evidence, not a rotation schedule or a question quota.
 
-1. **Identify the artifact type** from Step 1's resolution (brainstorm, prd, design,
-   spec, or story).
-2. **Select the rotation plan** from the question-planner's table (Plan A for PRD/brainstorm,
-   Plan B for design/architecture, Plan C for spec/story).
-3. **Prepare the opening lens sequence** for the first four questions — note which lens
-   opens Q1–Q4 before asking Q1.
-4. **Do NOT tell the user** which plan was selected or which lens each question uses —
-   the rotation is an internal structuring device, not a visible prompt.
+Resolve factual questions from the codebase or available documents before asking the
+user. Existing confirmed decisions stay established unless evidence contradicts them.
 
 ### `[T]` Deferral Write-back
 
@@ -118,8 +111,8 @@ first at Step 1 (Open Questions Startup Check) so no deferred topic silently exp
 
 ## Step 2: Grill
 
-Number every question (Q1, Q2, Q3...). For each question: state the challenge,
-then state your recommended answer inline.
+Number questions sequentially (Q1, Q2, Q3...), continuing existing Q# IDs in
+`decisions.md`. For each, state one concrete challenge and your recommended answer.
 
 ```text
 Q7: {The specific challenge — a concrete scenario, risk, or ambiguity.}
@@ -131,18 +124,17 @@ Ask one question at a time. Wait for the answer before moving on.
 Do NOT use `AskUserQuestion` — the whole point is free-form input that may surface
 new ideas and perspectives beyond yes/no choices.
 
-When a branch has sub-questions, follow them depth-first before moving to the next
-topic. Do NOT hop between unrelated decisions — exhaust each branch.
+Follow dependent sub-questions only while they could change the current decision.
+Decide or explicitly park that decision before switching to an unrelated one; do not
+exhaust a branch after its material uncertainty is resolved.
 
-If a question can be answered by exploring the codebase, explore the codebase
-instead of asking.
+If the user says "don't know", "skip", or gives a vague answer without a decision, park
+the unresolved item with its Q#, context, priority, and what it blocks. Explicit deferrals
+keep the `[T]` tag; do not pressure the user into a false resolution.
 
-If the user says "don't know" or "skip": accept it, park the item as an open
-question in decisions.md (with Q# reference and topic summary), and move to the
-next branch.
-
-Keep drilling even when it gets uncomfortable — vague answers ("we'll figure it out
-later") hide the hardest problems.
+Stop asking when every identified material risk or contradiction has an evidenced
+decision (D#) or a recorded open question (Q#). Parked does not mean safe to proceed:
+call out High-priority blockers at handoff. Do not manufacture more questions to cover lenses.
 
 ### Scope
 
@@ -175,9 +167,9 @@ answers. Triggers:
 - **Contested terms** where the user's usage conflicts with how the term is used in another file
 - **Vague nouns** that could mean two distinct things ("runway" as channel vs. partner segment vs. integration path)
 
-When you spot one, ask about it directly as a numbered question. Propose a canonical
-term plus the alternatives to avoid ("You're using *account* — do you mean *Customer*
-or *User*? Those are different things"). Resolve before moving on.
+Ask a numbered vocabulary question only when the ambiguity could change a decision.
+Propose a canonical term and the alternatives to avoid. Resolve it or park it with Q#
+before relying on that term; reuse established glossary definitions.
 
 Resolved terms are written to `glossary.md` in Step 3 — do not batch them up in
 your head, but capture the resolution in a note as soon as it lands so Step 3
@@ -193,11 +185,9 @@ could not predict. Structured option lists constrain the user to choices Claude
 already considered, terminating the discovery process at exactly the point where
 unexpected input is most likely.
 
-**NEVER hop between unrelated decision branches before the current branch is exhausted**
-WHY: Partially-resolved branches mask second-order dependencies — a decision at the
-end of branch A often constrains the first decision of branch B. Premature
-topic-switching forces a return to branch A after branch B's context has changed it,
-producing inconsistent conclusions the user already agreed to.
+**NEVER switch decisions while a material dependency is neither resolved nor parked**
+WHY: an unrecorded dependency can invalidate a later answer. Once it is decided or
+explicitly parked with its consequences, further drilling adds no decision value.
 
 **NEVER accept vague or deferred answers ("we'll figure it out later") without
 parking them as open questions**
@@ -225,12 +215,12 @@ automatically.
 
 ## Step 3: Output
 
-After all branches are resolved, update artifacts:
+Once identified material risks are decided or explicitly parked, update artifacts:
 
-- **decisions.md**: Add new decisions discovered during the grill (with next
-  available ID). Mark any overturned decisions as `**Status**: Revised` with the
-  new decision inline. Park "don't know" items in the Open Questions table with
-  the `[T]` prefix tag (per Step 2.0 deferral write-back format).
+- **decisions.md**: Add confirmed new decisions with the next available D# ID. Revise
+  a prior decision only with the user's explicit agreement; mark it `**Status**: Revised`
+  and record the replacement and Q# provenance. Preserve all unresolved Q# rows.
+  Park explicit deferrals in Open Questions with `[T]` (per Step 2.0).
 - **glossary.md**: See Step 3a.
 - **Do NOT** modify the grill target itself — decisions.md is the canonical record of outcomes; the HTML review (Step 4) is the per-session snapshot.
 - **Do NOT** duplicate decision content into other artifacts — reference by ID only
@@ -355,11 +345,14 @@ Tell the user:
 Show total question count and list any deferred items:
 
 ```text
-Interview complete ({N} questions resolved, {M} deferred to research).
+Interview complete ({N} questions resolved, {M} explicitly parked).
 
 Deferred items:
 - {Q#}: {topic summary}
 ```
+
+Distinguish High-priority blockers from questions safe to defer. Do not recommend
+continuing past an unresolved blocking decision; parking is a record, not its approval.
 
 Then use `AskUserQuestion` for routing only:
 

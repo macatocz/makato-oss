@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 # Allow `from inject_context import …` whether discovery is run from the repo
 # root or from the shared/ directory itself. unittest's discovery uses the
@@ -25,6 +27,7 @@ if _HERE not in sys.path:
 from inject_context import (  # noqa: E402  (sys.path mutation above)
     BundleResolutionError,
     resolve_bundles,
+    resolve_context_paths,
 )
 
 # A canonical in-memory config used by every unit case so the tests do not
@@ -248,6 +251,107 @@ class SchemaValidationTests(unittest.TestCase):
         self.assertIsNone(warning)
 
 
+class RepositoryContextTests(unittest.TestCase):
+    """Selected-repo routing retains rules without specs and rejects scope leaks."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.context = self.root / "context" / "consumer"
+        self.context.mkdir(parents=True)
+
+    def test_bundle_rules_survive_missing_and_empty_index(self) -> None:
+        golden = self.context / "harness" / "golden-rules.md"
+        golden.parent.mkdir()
+        golden.write_text("Never bypass approval.", encoding="utf-8")
+        for index in (None, {}, {"entries": []}):
+            with self.subTest(index=index):
+                paths = resolve_context_paths(self.root, "consumer", ["context/{repo}/harness/golden-rules.md"], index)
+                self.assertEqual(paths, ["context/consumer/harness/golden-rules.md"])
+                self.assertEqual((self.root / paths[0]).read_text(encoding="utf-8"), "Never bypass approval.")
+
+    def test_nested_index_selects_keywords_and_unmatched_mandatory_rules(self) -> None:
+        index = {
+            "repo": "consumer",
+            "entries": [
+                {"path": "standards/python.md", "keywords": ["python"]},
+                {"path": "standards/sql.md", "keywords": ["sql"]},
+                {"path": "harness/golden-rules.md"},
+                {"path": "decisions/approval.md", "always": True},
+            ],
+        }
+        paths = resolve_context_paths(self.root, "consumer", [], index, ["PYTHON"])
+        self.assertEqual(paths, ["context/consumer/standards/python.md", "context/consumer/harness/golden-rules.md", "context/consumer/decisions/approval.md"])
+
+    def test_bundle_index_and_absolute_paths_are_deduplicated_after_aliases(self) -> None:
+        index = {
+            "repo": "consumer",
+            "rule_aliases": {"codebase/patterns.md": "standards/patterns.md"},
+            "entries": [{"path": "standards/./patterns.md", "always": True}],
+        }
+        rules = ["context/{repo}/codebase/patterns.md", str(self.context / "standards" / "patterns.md")]
+        self.assertEqual(resolve_context_paths(self.root, "consumer", rules, index), ["context/consumer/standards/patterns.md"])
+
+    def test_mandatory_rule_is_not_cut_off_after_eight_optional_paths(self) -> None:
+        rules = [f"rules/optional-{i}.md" for i in range(9)]
+        index = {"entries": [{"path": "harness/golden-rules.md"}]}
+        self.assertIn("context/consumer/harness/golden-rules.md", resolve_context_paths(self.root, "consumer", rules, index))
+
+    def test_wrong_repository_index_halts_instead_of_falling_back(self) -> None:
+        with self.assertRaises(BundleResolutionError) as caught:
+            resolve_context_paths(self.root, "consumer", [], {"repo": "other", "entries": []})
+        self.assertEqual(caught.exception.halt_code, "HALT-006")
+
+    def test_escaping_index_bundle_and_alias_paths_are_rejected(self) -> None:
+        cases = [
+            (["context/other/harness/golden-rules.md"], None),
+            ([str(self.root.parent / "private.md")], None),
+            ([], {"entries": [{"path": "../other/rules.md", "always": True}]}),
+            (["context/{repo}/codebase/patterns.md"], {"rule_aliases": {"codebase/patterns.md": "../../../private.md"}}),
+        ]
+        for rules, index in cases:
+            with self.subTest(rules=rules, index=index):
+                with self.assertRaises(BundleResolutionError) as caught:
+                    resolve_context_paths(self.root, "consumer", rules, index)
+                self.assertEqual(caught.exception.halt_code, "HALT-006")
+
+    def test_symlink_cannot_import_another_repository_rules(self) -> None:
+        other = self.root / "context" / "other"
+        other.mkdir()
+        (other / "rules.md").write_text("Other repo only.", encoding="utf-8")
+        (self.context / "rules.md").symlink_to(other / "rules.md")
+        with self.assertRaises(BundleResolutionError) as caught:
+            resolve_context_paths(self.root, "consumer", ["context/{repo}/rules.md"])
+        self.assertEqual(caught.exception.halt_code, "HALT-006")
+
+    def test_aliases_are_local_to_the_supplied_repository_index(self) -> None:
+        rules = ["context/{repo}/codebase/patterns.md"]
+        self.assertEqual(resolve_context_paths(self.root, "other", rules), ["context/other/codebase/patterns.md"])
+
+    def test_legacy_file_entry_with_null_optional_metadata_preserves_hard_rule(self) -> None:
+        index = {"entries": [{"file": "policy.md", "always": True, "keywords": None, "title": None}]}
+        self.assertEqual(resolve_context_paths(self.root, "consumer", [], index), ["context/consumer/policy.md"])
+
+    def test_malformed_index_collections_halt_instead_of_dropping_rules(self) -> None:
+        for index in ({"rule_aliases": {"policy.md": None}}, {"entries": ["policy.md"]}):
+            with self.subTest(index=index):
+                with self.assertRaises(BundleResolutionError) as caught:
+                    resolve_context_paths(self.root, "consumer", [], index)
+                self.assertEqual(caught.exception.halt_code, "HALT-006")
+
+    def test_repository_identity_cannot_escape_the_selected_context(self) -> None:
+        for name in ("", ".", "..", "../other", "other/repo", "other\\repo"):
+            with self.subTest(name=name):
+                with self.assertRaises(BundleResolutionError) as caught:
+                    resolve_context_paths(self.root, name, [])
+                self.assertEqual(caught.exception.halt_code, "HALT-006")
+
+    def test_explicit_index_paths_may_reference_docs_in_the_same_repository(self) -> None:
+        index = {"entries": [{"path": "../../docs/policy.md", "always": True}]}
+        self.assertEqual(resolve_context_paths(self.root, "consumer", [], index), ["docs/policy.md"])
+
+
 class IntegrationTests(unittest.TestCase):
     """Loads the real context-bundles.yml and exercises the resolver."""
 
@@ -333,6 +437,23 @@ class IntegrationTests(unittest.TestCase):
 
         # Dedup: every path appears exactly once.
         self.assertEqual(len(rules), len(set(rules)), "no duplicate rule paths")
+
+    def test_makato_python_route_uses_existing_files_without_changing_other_repos(self) -> None:
+        import yaml
+
+        root = Path(self.repo_root)
+        with (root / "context" / "makato-oss" / "index.yml").open(encoding="utf-8") as fh:
+            index = yaml.safe_load(fh)
+        rules, _ = resolve_bundles(["plugins/example/shared/helper.py"], self._load())
+        paths = resolve_context_paths(root, "makato-oss", rules, index, ["python"])
+        self.assertIn("context/makato-oss/standards/patterns.md", paths)
+        self.assertIn("context/makato-oss/harness/golden-rules.md", paths)
+        for path in paths:
+            self.assertTrue((root / path).is_file(), path)
+        self.assertEqual(paths.count("context/makato-oss/standards/python.md"), 1)
+        other_paths = resolve_context_paths(root, "other", rules)
+        self.assertIn("context/other/codebase/patterns.md", other_paths)
+        self.assertNotIn("context/other/standards/patterns.md", other_paths)
 
 
 if __name__ == "__main__":  # pragma: no cover

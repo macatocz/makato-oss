@@ -1,6 +1,7 @@
 # Architecture Quality Standards
 
-Quality rules applied when writing and reviewing the architecture design document. Load during Step 5 (design document generation).
+Apply while writing the design document, or when an interview gap needs the concrete
+push-back examples below. Reuse already-loaded guidance; it does not require another read.
 
 ---
 
@@ -31,6 +32,10 @@ Every PRD non-functional requirement (the "what") must map to a concrete technic
 | "WCAG 2.1 AA" | Component library with built-in a11y + automated axe testing in CI + screen reader testing in QA |
 
 If an NFR exists in the PRD but has no implementation approach in the design doc, the document is incomplete.
+
+A covered NFR approach with current provenance needs no repeat interview. A missing or
+contradictory approach needs a focused decision or an explicit Q#; prior approval of
+another requirement is not consent to an inferred implementation.
 
 ---
 

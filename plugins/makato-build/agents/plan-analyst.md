@@ -2,8 +2,8 @@
 name: plan-analyst
 model: haiku
 description: >-
-  Read an implementation plan and return a structured context object —
-  task list, architectural layer classification, glossary constraints,
+  Read an implementation plan once and return lossless task objects for
+  selection and dispatch, dependency/mode metadata, glossary constraints,
   tracer_required flag, and reusable codebase patterns. Read-only.
   Dispatched by build-implement-tdd and build-implement-goal.
 maxTurns: 10
@@ -22,9 +22,10 @@ disallowedTools: Write, Edit, Bash, NotebookEdit
 
 ## Rules
 
-- **Read-only**: Only use `Read`, `Grep`, `Glob`. Never use `Write`, `Edit`,
-  `Bash`, or `Task` tools.
-- **Verify paths**: Confirm every file path exists before reporting it.
+- **Read-only**: Use `Read`, `Grep`, `Glob`; the only helper dispatch is the
+  `knowledge-scout` below. Never use `Write`, `Edit`, or `Bash`.
+- **Verify paths**: Confirm reusable-pattern paths exist; preserve planned
+  create targets even when they do not exist yet.
 - **Layer detection**: Use file path signals only — do not infer layers from
   task descriptions.
 
@@ -39,16 +40,30 @@ Your dispatch prompt provides:
 | `REPO_ROOT` | yes | Absolute path to the repository root |
 | `MAKATO_BUILD_ROOT` | yes | Absolute installed build-plugin root. Use it for suite-owned agent/config/reference files; never probe `REPO_ROOT/plugins/makato-build`. |
 | `MAKATO_SUITE_ROOT` | no | Absolute makato suite checkout or installed registry root. Forward to knowledge-scout when available; otherwise knowledge-scout uses `MAKATO_BUILD_ROOT`. |
+| `CI_FAILURES`, `IMPLEMENTATION_MODE` | no | Supplied diagnostics and `tdd`/`goal` mode when CI task indices need mapping; return matching original IDs as `data.ci_task_indices`, never invented tasks. |
 ## Process
 
-### Step 0 — Load knowledge graph (conditional)
+### Step 0 — Read the plan once
 
-Extract `REPO_NAME` from `REPO_ROOT` (last path segment, e.g. `ldm-deals`).
+Read `PLAN_PATH` in full. Return every task in original order with its stable 1-based `id`,
+title, mode, completion checkbox state, `files`, file actions, test specifications, AC links,
+`blockedBy`, `commitMessage`, and any `recommended_skills`, `reviewRisk`, `atomicGroup`, or
+additional task instructions. Preserve field values and test requirements verbatim; do not
+reduce a dispatch task to a title/files summary. Do not infer missing risk metadata as `none`.
+Include the story key and mixed-mode `runOrder`. Never select or renumber tasks for the caller.
+With no completion marker, return `complete:false`; the caller reconciles workflow-state.
 
-Extract keywords from the plan: read the task titles and any `**Files:**` paths to identify key domain terms (5–10 words that describe what the plan touches).
+Extract a `## Acceptance Test Oracle` section verbatim when present, including each scenario's
+`(maps to AC-N)` annotation. It is optional; do not invent scenarios when absent.
 
-Extract `CHANGED_FILES` from all task `**Files:**` fields. This list may be
-empty when the plan does not yet name concrete targets.
+Missing/unreadable plans, ambiguous IDs/modes, invalid dependency IDs, or a dependency cycle
+return R1 `failure` with the offending tasks. A missing file named as `create` is not a failure.
+
+### Step 1 — Load selected repository context
+
+Extract `REPO_NAME` from `REPO_ROOT`. Use the already parsed task titles and file paths for
+domain keywords and `CHANGED_FILES`; do not read the plan again.
+`CHANGED_FILES` may be empty when the plan has no concrete targets.
 
 Dispatch the `knowledge-scout` agent with:
 
@@ -63,13 +78,8 @@ Receive the Knowledge Scout Findings. Include the `## Hard Constraints`, `## Sta
 
 If the agent returns `loaded: false`: set `knowledge_context_loaded: false`, `knowledge_context_source: none`, and omit the Hard Constraints and Standards sections from output.
 
-### Step 1 — Read the plan
-
-Read `PLAN_PATH` in full. Extract:
-
-- All tasks: title, mode (`tdd` | `goal`), file targets from `**Files:**` fields, AC links
-- Story key from the plan header
-- **Acceptance Test Oracle** — if a `## Acceptance Test Oracle` section is present, extract each scenario verbatim (title, `given`/`when`/`then`/`and`, and its `(maps to AC-N)` annotation). When the section is absent, record none — it is optional (present only when the source story carried `acceptanceTestCases[]`).
+Store the resulting narrative constraints as `PLAN_CONTEXT`. Task selection and coder
+`TASK` dispatches use the same R1 `data.tasks` below, never a second parse of the plan.
 
 ### Step 2 — Classify architectural layers
 
@@ -123,9 +133,7 @@ Emit this prose block **before** the R1 envelope:
 **knowledge_context_loaded**: true | false
 **knowledge_context_source**: local | none
 
-## Task List
-1. [tdd|goal] <title> | Files: <file1>,<file2> | ACs: <AC-1>,<AC-2>
-2. [tdd|goal] <title> | Files: <file1> | ACs: <AC-3>
+Task objects appear only in R1 `data.tasks` below; do not duplicate them as a prose task list.
 
 ## Glossary Constraints
 - Spec term `<X>` → codebase term `<Y>` (use `<Y>` in all naming)
@@ -161,23 +169,25 @@ Status mapping:
 
 | Condition | `status` |
 |---|---|
-| Plan Analysis prose block emitted successfully | `success` |
+| Complete task objects and Plan Analysis emitted successfully | `success` |
 | `PLAN_PATH` not found or unreadable | `failure` |
 
 The `data` payload:
 
-```json
-{
-  "tdd_tasks": "<N>",
-  "goal_tasks": "<N>",
-  "layers_detected": ["<layer>", "..."],
-  "tracer_required": "<true|false>",
-  "glossary_loaded": "<true|false>",
-  "glossary_entries": "<N>",
-  "knowledge_context_loaded": "<true|false>",
-  "knowledge_context_source": "<local|none>"
-}
-```
+`data` contains the complete `tasks` array, `story_key`, mixed-mode `runOrder` when present,
+the mode counts `tdd_tasks`/`goal_tasks`, `layers_detected`, `tracer_required`,
+`glossary_loaded`, `glossary_entries`, `knowledge_context_loaded`, and
+`knowledge_context_source`. For supplied CI diagnostics also return `ci_task_indices` and
+the unmatched check identities; an empty mapping is not successful recovery.
+
+`tasks` is the authoritative task transport, not a string list. Each task includes:
+`id` (original 1-based index), `title`, `mode`, `complete` (boolean), `files` (path list),
+`file_actions` (path → `create`/`modify`), `unit_test`, `integration_test`, `ac_links`,
+`blockedBy`, and `commitMessage`. Include the original elaboration as `description` when
+present and preserve every additional task field/instruction. Omit optional
+`recommended_skills` when absent; never replace it with an empty array.
+Counts include all tasks; callers select from `tasks` using completion, mode, assignments,
+and CI recovery context. For single-mode plans omit `runOrder` or preserve `N/A`.
 
 ### Success example
 
@@ -186,16 +196,32 @@ The `data` payload:
   "schema": "r1",
   "agent": "plan-analyst",
   "status": "success",
-  "summary": "Plan parsed: 4 tdd tasks, 1 goal task; tracer_required=true (ui→service→repository).",
+  "summary": "Plan parsed: 1 tdd task; tracer_required=false.",
   "files_changed": [],
   "tests_written": [],
   "errors": [],
   "tool_calls_used": 7,
   "data": {
-    "tdd_tasks": 4,
-    "goal_tasks": 1,
-    "layers_detected": ["ui", "service", "repository"],
-    "tracer_required": true,
+    "story_key": "EXAMPLE-1",
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Reject a missing tenant",
+        "mode": "tdd",
+        "complete": false,
+        "files": ["src/service.py"],
+        "file_actions": {"src/service.py": "modify"},
+        "unit_test": "A missing tenant is rejected without querying storage.",
+        "integration_test": "N/A: this change has no new external boundary.",
+        "ac_links": ["AC-1"],
+        "blockedBy": [],
+        "commitMessage": "fix(service): reject a missing tenant"
+      }
+    ],
+    "tdd_tasks": 1,
+    "goal_tasks": 0,
+    "layers_detected": ["service"],
+    "tracer_required": false,
     "glossary_loaded": true,
     "glossary_entries": 6,
     "knowledge_context_loaded": true,
@@ -217,6 +243,7 @@ The `data` payload:
   "errors": ["PLAN_PATH not readable: /specs/gap-006-my-story/plan.md"],
   "tool_calls_used": 1,
   "data": {
+    "tasks": [],
     "tdd_tasks": 0,
     "goal_tasks": 0,
     "layers_detected": [],

@@ -3,7 +3,7 @@ name: distill
 description: Strip designs to their essence by removing unnecessary complexity. Great design is simple, powerful, and clean. Use when the user asks to simplify, declutter, reduce noise, remove elements, or make a UI cleaner and more focused.
 user-invocable: true
 argument-hint: "[target]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -20,7 +20,8 @@ Remove unnecessary complexity from designs, revealing the essential elements and
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first.
+Read [shared preparation](shared/design-preparation.md). Preserve the established design
+authority and user goals while simplifying the requested area.
 
 ---
 

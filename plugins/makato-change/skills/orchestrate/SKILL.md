@@ -7,7 +7,7 @@ description: >-
   interactive coordination. Keywords: orchestrate change request, resume CR
   workflow, which phase next, coordinate change workflow, guided change,
   autonomous change dispatch.
-version: "1.6.2"
+version: "1.7.0"
 argument-hint: "[ISSUE-KEY] [--autonomous]"
 allowed-tools: Bash, Skill
 metadata:
@@ -54,15 +54,16 @@ other non-OMP harnesses keep their native skill invocations.
 
 ## Orchestrator Mindset
 
-This skill is a **state machine coordinator**, not a phase implementer. Its two responsibilities are: (1) determine authoritative current state from artifacts on disk, never from memory or assumption; (2) advance exactly one phase at a time, verifying the artifact boundary before and after each dispatch. Resist the urge to skip artifact checks to save a shell call — a missing `analysis.md` means the previous phase did not complete, regardless of what the state file says.
+This skill coordinates phases; it does not implement them. Derive the current phase from one
+fresh `PHASE_SNAPSHOT` using `scripts/detect_phase.py` and the acquisition contract in
+`references/phase-detection.md`. Use that result for the status display, recommendation, phase
+boundary, and terminal decision. State-file phase labels and board status are recovery hints,
+not proof that an artifact or PR exists.
 
-**Phase trust hierarchy (most to least authoritative):**
-
-1. Artifact presence on disk (`analysis.md`, `design.md`, PR link)
-2. `change-state-<N>.json:.phases_complete` field
-3. `workflow-state-<N>.json:.current_phase` field
-
-Artifacts win over state files if they conflict. State files win over GitHub board status.
+**Completion means a review-feedback handoff, not shipment.** An open PR with no outstanding
+response work may finish this coordinator's current round even while reviewer-owned threads
+await re-review. Preserve `outcome:"review_handoff"` versus an observed `outcome:"merged"` in
+the result and audit. Never merge, close review threads, or claim approval/green CI to reach done.
 
 **Key non-obvious decisions:**
 
@@ -118,7 +119,12 @@ Narrate every phase dispatch into a single live GitHub issue comment so anyone w
 
 1. **Read ISSUE_KEY from CLI arg** — if the first argument is present, use it as `ISSUE_KEY`. If absent, HALT with R1 `status:"failure"` and `errors:["MISSING_INPUT: ISSUE_KEY required in autonomous mode"]`.
 
-2. **Detect fresh vs resume run.** Check whether `specs/<ISSUE_KEY>/change-state-<N>.json` already exists **and** has a non-null `worktree_path`. This branch is load-bearing: on a context-handoff resume the state file and the feature branch already exist, so re-initializing from scratch is wrong — it resets `current_phase` and hard-fails the `--new-branch` worktree create.
+   Resolve the absolute `SPEC_FOLDER` beneath the selected `REPO_ROOT` before reading or
+   creating state: prefer the unique `specs/<ISSUE_KEY>-*/` match, otherwise the exact
+   `specs/<ISSUE_KEY>/` folder (create only when neither exists). Multiple prefix matches
+   block selection. All `specs/<ISSUE_KEY>/` examples below mean this same resolved folder.
+
+2. **Detect fresh vs resume run.** Check `${SPEC_FOLDER}/change-state-<N>.json` for a non-null `worktree_path`. Never reinitialize an existing run merely because its folder uses the seeded prefix layout.
 
    **Resume branch** — `change-state-<N>.json` exists with a non-null `worktree_path`:
 
@@ -145,11 +151,11 @@ Narrate every phase dispatch into a single live GitHub issue comment so anyone w
       **worktree.sh failure handling:** if the script is not found (non-zero exit, "not found" in stderr), log `orchestrate: WARN — worktree.sh unavailable at ${MAKATO_ORCHESTRATE_SHARED}/worktree.sh; continuing without worktree isolation` and proceed using `WORKTREE_PATH=""`. Do NOT HALT — worktree isolation is an enhancement, not a correctness prerequisite.
 
    d. Patch `change-state-<N>.json:.worktree_path` only if the recovered path differs from the stored one.
-   e. Log `orchestrate: resume detected — recovered WORKTREE_PATH=<path>` and skip to Step 5.
+   e. Log `orchestrate: resume detected — recovered WORKTREE_PATH=<path>` and continue at Step 2 for a fresh phase snapshot; never dispatch from the restored phase label alone.
 
    **Fresh branch** — `change-state-<N>.json` is absent or has `worktree_path:null`:
 
-   a. **Write workflow-state stub** — create `specs/<ISSUE_KEY>/workflow-state-<N>.json` (where `<N>` = GitHub issue number extracted from `ISSUE_KEY` or fetched via `gh issue view`):
+   a. **Write workflow-state stub** — create `${SPEC_FOLDER}/workflow-state-<N>.json` (where `<N>` is the resolved GitHub issue number):
 
       ```json
       {
@@ -164,7 +170,7 @@ Narrate every phase dispatch into a single live GitHub issue comment so anyone w
       }
       ```
 
-   b. **Write change-state file** — create `specs/<ISSUE_KEY>/change-state-<N>.json` with initial schema (see `references/autonomous-mode.md` § *Phase state file*). Set `current_phase:"analyze"`, `started_at` and `updated_at` to now.
+   b. **Write change-state file** — create `${SPEC_FOLDER}/change-state-<N>.json` with the initial schema from `references/autonomous-mode.md`. Set `current_phase:"analyze"`, `started_at` and `updated_at` to now.
 
    c. **Init worktree** (if `MAKATO_ORCHESTRATE_SHARED` is set):
 
@@ -237,18 +243,19 @@ If `ITEM_ID` is non-empty, call `gh project item-edit` with the In Progress opti
 
 ### Step 2: Detect Current Phase
 
-> **MANDATORY — Load `@references/phase-detection.md` at this step, every time phase detection runs.**
-> **Do NOT Load** before reaching Step 2, or skip loading if `current_phase` was already restored from state in Step 0.5 and no artifact-check is needed.
+Load `@references/phase-detection.md` on first detection; reuse the instructions unless they
+change. **Refresh the evidence, not the reference, on every detection cycle.**
 
-Check `specs/<ISSUE_KEY>/` directory to determine workflow state.
+Reuse the absolute `SPEC_FOLDER` resolved at initialization. On interactive entry, resolve it
+now using the same unique-prefix-then-exact rule; use it for all artifacts, state, and dispatch
+context. Never select an arbitrary folder from ambiguous matches.
 
-**Spec folder shapes:** Two valid layouts exist:
-- `specs/<ISSUE_KEY>/` — legacy/change path
-- `specs/<N>-<slug>/` — issues seeded via `seed-issue` (e.g., `specs/233-fix-auth-bug/`)
-
-Apply two-step resolution: prefix-match `specs/<ISSUE_KEY>-*/` first, then exact-match fallback `specs/<ISSUE_KEY>/`. If both match, use the prefix-match result.
-
-Load `@references/phase-detection.md` for detection logic.
+Resolve the current installed makato-change plugin root from the runner's plugin-root
+variables or the loaded skill's known directory, never from the consumer CWD. Acquire one
+live `PHASE_SNAPSHOT` as the reference specifies and run
+`python3 "<installed-makato-change-root>/skills/orchestrate/scripts/detect_phase.py"` with that JSON on stdin.
+Store the returned `PHASE_RESULT`; do not independently re-fetch/recalculate the phase in
+Steps 3, 4, 6, or 7. A failed or incomplete lookup is unknown, never "no feedback".
 
 ### Step 3: Display Phase Status
 
@@ -256,15 +263,12 @@ Show the user a one-line progress summary using `✓` (complete), `●` (current
 
 ### Step 4: Recommend Next Action and Offer Options
 
-State the recommendation clearly based on phase detection:
+Use `PHASE_RESULT.next_phase` for the recommendation. A terminal result finishes the current
+round with its exact `outcome`; an unknown or closed-unmerged PR requires a human decision.
+In autonomous mode, a terminal result, `next_phase:"resolve-review"`, or no safely dispatchable
+phase goes directly to Step 7's matching outcome; never prompt or dispatch the resolver.
 
-- No artifacts → **Recommend: Start with Analyze**
-- Analyze complete → **Recommend: Continue to Design**
-- Design complete → **Recommend: Continue to Execute**
-- Execute complete + PR has comments → **Recommend: Resolve Review**
-- All complete → **Workflow finished**
-
-**Then offer options using `AskUserQuestion`** with selectable choices:
+**Interactive mode only:** offer options using `AskUserQuestion`:
 
 1. **[RECOMMENDED] Continue to <next phase>** (if prerequisites met)
 2. Re-run a completed phase (specify which)
@@ -281,12 +285,14 @@ State the recommendation clearly based on phase detection:
 
 Based on user selection (or autonomous phase recommendation), resolve the phase skill name: Analyze → `analyze`; Design → `design`; Execute → `execute`; Resolve Review → `resolve-review`. `resolve-review` remains unavailable in autonomous mode.
 
-Re-read the current worktree path from state before any phase dispatch:
+Immediately before a phase dispatch, refresh Step 2 if a producer or external change may have
+invalidated the snapshot (including time spent at a human prompt). Revalidate the selected
+phase's prerequisites against that result; never overwrite a newly produced artifact by using
+an old recommendation. Read the worktree path from the same snapshot's state:
 
 ```bash
-REPO_ROOT="${MAKATO_TARGET_REPO_ROOT:-$(git rev-parse --show-toplevel)}"
-STATE="${REPO_ROOT}/specs/<ISSUE_KEY>/change-state-<N>.json"
-WORKTREE_PATH="$(jq -r '.worktree_path // ""' "$STATE")"
+STATE="${SPEC_FOLDER}/change-state-<N>.json"
+WORKTREE_PATH="<worktree_path from PHASE_SNAPSHOT.change_state, or recovered entry context>"
 ```
 
 **Human-driven OMP interactive:** do not call `Skill(...)` and do not run
@@ -338,56 +344,68 @@ the three autonomous invocations as before. Wait for the skill before continuing
 
 After the invoked skill completes:
 
-1. **Narrate DONE** (best-effort):
+1. Validate its result, then acquire a new Step 2 snapshot. A producer always invalidates the
+   previous snapshot, even if it returned success or reported no changes.
+2. Verify the dispatched phase's boundary from this same `PHASE_RESULT`:
+   Analyze/Design require their >100-byte artifact; Execute requires the linked PR to exist;
+   Resolve Review requires no unaddressed actionable feedback. A fix reply tied to the pushed
+   commit or an approved clarification/deferral can address feedback without closing its thread.
+   Never write phase completion on a failed/malformed result or an unmet boundary.
+   A failed, partial, or malformed dispatch remains non-success even if older artifacts
+   exist; do not enter Step 7's terminal branch on that result.
+3. Narrate DONE (best-effort) only with that observed boundary outcome:
 
    ```bash
    "${MAKATO_ORCHESTRATE_SHARED}/progress-comment.sh" done <KEY> <ISSUE_NUMBER> <REPO> \
      --skill "<skill-name>" \
      --result "<completed|failed>" \
-     --summary "<one sentence: what the phase produced or why it failed>"
+     --summary "<observed artifact or feedback outcome>"
    ```
 
-2. Re-run phase detection (Step 2) to update progress.
-3. Verify artifact boundary:
-   - Analyze: `analysis.md` exists and > 100 bytes
-   - Design: `design.md` exists and > 100 bytes
-   - Execute: PR link exists in GitHub Issues
-   - Resolve Review: no unresolved review comments remain
-
-4. **In autonomous mode**, update `change-state-<N>.json`:
+4. In autonomous mode, update only the verified phase in `change-state-<N>.json`, preserving
+   existing entries and avoiding duplicates. Use `SPEC_FOLDER`, not a second folder lookup:
 
    ```bash
-   PHASE_DONE="analyze"  # substitute current phase
-   REPO_ROOT="${MAKATO_TARGET_REPO_ROOT:-$(git rev-parse --show-toplevel)}"
-   STATE="${REPO_ROOT}/specs/<ISSUE_KEY>/change-state-<N>.json"
-   jq --arg p "$PHASE_DONE" '.phases_complete += [$p] | .updated_at = (now | todate)' \
-     "$STATE" > tmp.json && mv tmp.json "$STATE"
-
-   # After execute phase, also capture the PR URL:
-   PR_URL="$(gh pr list --head "$BRANCH" --repo "$REPO" --json url --jq '.[0].url' 2>/dev/null || true)"
-   [ -n "$PR_URL" ] && jq --arg url "$PR_URL" '.pr_url = $url | .updated_at = (now | todate)' \
-     "$STATE" > tmp.json && mv tmp.json "$STATE"
+   PHASE_DONE="analyze"  # substitute the verified phase
+   STATE="${SPEC_FOLDER}/change-state-<N>.json"
+   jq --arg p "$PHASE_DONE" '.phases_complete = ((.phases_complete + [$p]) | unique) | .updated_at = (now | todate)' \
+     "$STATE" > "${STATE}.tmp" && mv "${STATE}.tmp" "$STATE"
    ```
+
+   After Execute, persist the PR URL already verified in `PHASE_SNAPSHOT`; do not repeat
+   `gh pr list` to rediscover it. Refresh state metadata after these writes without re-fetching
+   unchanged remote evidence.
 
 If the phase did not complete: show current state and use `AskUserQuestion` to offer retry, different phase, or exit — never auto-retry.
 
 ### Step 7: Loop or Exit
 
-Check if all phases are complete:
+Use the latest verified `PHASE_RESULT`, not another set of artifact/PR checks.
+Refresh Step 2 before a terminal state write, worktree cleanup, or a handoff if an external
+change could have occurred since acquisition; new feedback or a changed PR head invalidates
+the prior feedback dispositions.
 
-- `analysis.md` exists and > 100 bytes
-- `design.md` exists and > 100 bytes
-- PR link found in GitHub Issues (execute complete)
-- No unresolved review comments (or user confirms done)
+**Terminal `outcome:"review_handoff"`** means the artifacts and linked open PR are verified
+and this round has no unaddressed feedback. Show the PR link and say "Ready for review/re-review";
+reviewer approval, CI, merge, issue closure, and shipment remain outside this result.
+**Terminal `outcome:"merged"`** records an actually merged PR, separately from review handling.
 
-**If all phases complete**, emit a closing note (best-effort) and show a brief summary with the PR link.
+In autonomous mode on either terminal result:
 
-**In autonomous mode**, on all-phases-complete terminal state:
+1. Set both `change-state-<N>.json` and its loop-compat `workflow-state-<N>.json`
+   `current_phase:"done"` and `updated_at`, retaining their existing schemas/other fields.
+2. Log the exact `outcome`, PR state, head SHA, and reviewer-owned unresolved-thread count.
+3. Run `${MAKATO_ORCHESTRATE_SHARED}/worktree.sh cleanup <KEY> <N>` only for an observed
+   merged outcome. Keep an open-PR worktree for subsequent review rounds; do not clean it as
+   if it had shipped. If the script is absent, log WARN and skip.
+4. Return R1 `status:"success"` with `data.current_phase:"done"`, `data.outcome`,
+   `data.pr_state`, `data.head_sha`, and the verified PR URL.
 
-1. Patch `change-state-<N>.json:.current_phase` to `"done"` and set `updated_at`.
-2. Patch `workflow-state-<N>.json:.current_phase` to `"done"` and set `updated_at`.
-3. Run `${MAKATO_ORCHESTRATE_SHARED}/worktree.sh cleanup <KEY> <N>` if worktree was created (if script absent, log WARN and skip).
-4. Return R1 `status:"success"` envelope with `data.current_phase:"done"`.
+**Autonomous human-review handoff:** if unaddressed feedback remains, do not prompt or dispatch
+`resolve-review`. Persist `current_phase:"resolve-review"` in both state files, keep the
+worktree, log the outstanding feedback IDs, and return R1 `status:"partial"` with the PR URL
+and `data.current_phase:"resolve-review"`. An unknown snapshot or closed-unmerged PR likewise
+stays non-terminal and returns a partial explanation; do not manufacture a merged/done result.
 
 **On HALT in autonomous mode:**
 
@@ -397,13 +415,9 @@ Check if all phases are complete:
 4. Run `${MAKATO_ORCHESTRATE_SHARED}/worktree.sh retain <KEY> <N> <HALT_CODE>` if worktree was created (if script absent, log WARN and skip).
 5. Return R1 `status:"failure"` envelope.
 
-**If phases remain:** re-detect (Step 2), display updated progress (Step 3), and use `AskUserQuestion` to offer:
-
-- **[RECOMMENDED] Continue to <next phase>**
-- **Re-run a phase**
-- **Exit workflow**
-
-**If continuing**: return to Step 3 and loop.
+**If phases remain (interactive mode):** display Steps 3–4 from the latest result and offer
+Continue, Re-run, or Exit. Refresh the snapshot after the user's choice before acting.
+Never auto-retry a failed phase.
 
 ## Anti-Patterns
 
@@ -440,10 +454,10 @@ Check if all phases are complete:
 | Situation | Action |
 |---|---|
 | User wants to skip phases | Warn that skipped-phase artifacts won't exist; explain missing context; confirm explicitly before proceeding |
-| Artifact exists but < 100 bytes | Treat as incomplete (same threshold as `references/phase-detection.md`); offer to re-run that phase; do not auto-delete |
-| Multiple people on same change request | Re-detect on each orchestrate entry; show current state; no file lock — single-owner assumption |
+| Artifact exists but ≤ 100 bytes | Treat as incomplete; offer to re-run that phase; do not auto-delete |
+| Multiple people on same change request | Refresh the snapshot at entry, after producers, and before acting on a delayed choice; no file lock — single-owner assumption |
 | GitHub Issues type is not Story or Activity | Warn; offer to continue anyway; phase skills will validate and may block if truly incompatible |
 | `MAKATO_ORCHESTRATE_SHARED` unset | Skip all progress-comment and worktree calls silently; workflow continues in degraded mode (no HALT) |
 | Phase skill exits early without producing artifact | Show current state; use `AskUserQuestion` to offer retry, different phase, or exit — never auto-retry |
 | `worktree.sh` not found or returns non-zero | Log WARN; continue without worktree isolation; set `WORKTREE_PATH=""`; never HALT |
-| `specs/<N>-<slug>/` and `specs/<ISSUE_KEY>/` both match | Use prefix-match `specs/<N>-<slug>/` as the authoritative folder; log the resolution choice |
+| `specs/<N>-<slug>/` and `specs/<ISSUE_KEY>/` both match | Use the unique prefix-match folder consistently; log the resolution choice; ambiguous prefix matches block selection |

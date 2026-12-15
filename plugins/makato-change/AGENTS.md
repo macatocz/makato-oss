@@ -10,7 +10,7 @@
 - **Skills must not touch files outside the scope defined by the approved design artifact.** `change-implementer` is bounded to the file set in the design; any out-of-scope write is a contract violation.
 - **Change scope is fixed at analyze time.** The `design` phase must not expand scope beyond what `analyze` identified without a new change request.
 - **`code-reviewer` and `quality-guard` are advisory only.** They never push code or create PRs — that belongs to the `execute` skill.
-- **Every code-creating agent must invoke `context7`** before writing code that touches a library, framework, SDK, or API. Never rely on training data for current API surfaces.
+- **New, changed, or uncertain version-sensitive API behavior needs target-version evidence.** Reuse supplied citations, pinned source/types, or versioned official docs; use `context7` when a relevant fact is missing or documentation is explicitly requested. Imports alone do not trigger a lookup.
 - **All skills must emit JSONL to `specs/<key>-*/build.jsonl`** — session start, each major step, session end. Never skip the audit trail.
 
 ## Role-based skill execution (OMP)
@@ -63,11 +63,20 @@ Implement changes to existing functionality based on updated business requiremen
 
 ## Documentation-skill obligations (suite-wide)
 
-The `makato-doc` skills are mandatory during change execution: the **execute** phase (and its
-`code-reviewer`/`quality-guard` agents) MUST use `context7` to look up current API docs before
-writing or reviewing code, and any `.md`/README touched by a change MUST use `markdown` /
-`crafting-effective-readmes` / `writing-clearly-and-concisely`. See the repo-root `AGENTS.md`
-§ *Documentation skills* and `plugins/makato-doc/AGENTS.md`.
+Use the selected repository's pinned dependency version, not an assumed latest release.
+`design`, `execute`, and `change-implementer` carry dependency/version, symbol/behavior,
+and source citations in existing artifacts/results and optional `API_EVIDENCE` dispatch
+context. `code-reviewer` and `quality-guard` reuse adequate evidence instead of repeating
+the lookup. Refresh after a relevant version, API use, source revision, or assumption changes.
+Unchanged known calls, internal imports, and pure doc edits do not require external docs.
+Explicit documentation requests still fetch the requested evidence.
+
+If Context7 is unavailable or cannot establish the target-version fact, disclose the gap
+and use another available authoritative source; never imply an unperformed lookup or verified
+API. Missing Context7 alone is non-blocking; an unresolved correctness dependency follows the
+existing blocked/design-gap contract. Evidence never overrides approved scope or design.
+Any `.md`/README touched by a change uses `markdown` / `crafting-effective-readmes` /
+`writing-clearly-and-concisely`.
 
 makato-change uses specialized sub-agents to delegate focused tasks during the CR workflow:
 
@@ -78,7 +87,7 @@ makato-change uses specialized sub-agents to delegate focused tasks during the C
 | **test-analyzer**              | haiku  | Discover and analyze all tests (unit, integration, E2E) affected by change request, map to affected functionality, identify coverage gaps | analyze, design |
 | **quality-guard**              | haiku  | Run quality checks (lint, format, tests, coverage) after implementation with actionable feedback                                          | execute         |
 | **code-reviewer**              | sonnet | Review implementation changes before PR creation for bugs, security issues, design alignment                                              | execute         |
-| **change-implementer**         | sonnet | Apply the design's file modifications in an isolated context (write-capable); invokes recommended skills + mandatory context7 before editing | execute         |
+| **change-implementer**         | sonnet | Apply the design's file modifications in an isolated context; consult recommended skills and obtain missing target-version API evidence | execute         |
 
 ### Agent Design Principles
 
@@ -173,16 +182,7 @@ The `code-explorer` agent locates the project specs root using two strategies:
 
 The agent never scans sibling directories and never reads from environment variables. If neither strategy succeeds, the agent proceeds without project-spec context.
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- Agent versions: bumped in agent frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves the plugin goal
 - [ ] Skills are self-contained
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-change): description`

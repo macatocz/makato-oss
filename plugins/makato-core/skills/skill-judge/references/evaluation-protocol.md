@@ -1,34 +1,29 @@
 # Evaluation Protocol
 
-## Before Starting
+## One Evidence Pass
 
-- **What is the single most expensive mistake an evaluator could make here?** Inflating scores because the output looks polished.
-- **Do I know this domain well enough to judge knowledge delta?** If not, weight D4/D5/D7/D8 more heavily.
-- **What pattern does this Skill appear to be targeting?** Identify it before scoring.
-- **What would an expert in this domain already know?** This sets your baseline for D1.
+Read each target once and collect line evidence for its purpose, inputs, outputs,
+constraints, references, state, and failure cases. Classify sections E/A/R and reuse those
+observations for all eight dimensions; a dimension is not a reason to reopen the file.
+Consult a dimension or failure-pattern reference only for an unresolved scoring question.
 
-## Step 1: First Pass — Knowledge Delta Scan
+Choose the fitting form before scoring. Rules, routing, and stateful workflows have the
+same maximum score. Preserve real state and safety controls; never invent them for a utility.
 
-Mark each section as [E] Expert, [A] Activation, [R] Redundant. Good Skill: >70% Expert, <20% Activation, <10% Redundant.
+## Comparisons and Re-evaluations
 
-## Step 2: Structure Analysis
+- Compare skills with one independent pass per target, against absolute criteria.
+- For a requested re-evaluation, inspect changed input and relevant retained evidence.
+  Report per-dimension deltas and mixed outcomes without anchoring to the prior score.
+- Reopen unchanged input only when new evidence exposes a gap or an independent review
+  was explicitly requested. Do not loop until a score converges.
 
-Check frontmatter validity, allowed-tools, line count, reference files, pattern, loading triggers.
+## Output Contract
 
-## Step 3: Score Each Dimension
+Always score D1–D8 for an evaluable target. Maxima: **20, 15, 15, 15, 15, 15, 10, 15**
+(total **120**). Grades: **A 108–120, B 96–107, C 84–95, D 72–83, F <72**.
+Use `references/quick-reference.md` for the canonical report. A missing or empty target
+returns the entry point's `Cannot evaluate` result, not fabricated zero scores.
 
-MANDATORY: Read `references/failure-patterns.md` before scoring. For scores below 12 or unfamiliar domains, read `references/dimensions.md`.
-
-For each dimension: (1) Find evidence, (2) Assign score, (3) Note improvements.
-
-## Step 4: Calculate Total & Grade
-
-Total = D1+D2+D3+D4+D5+D6+D7+D8. Grade A: 108-120, B: 96-107, C: 84-95, D: 72-83, F: <72.
-
-## Step 5: Generate Report
-
-MANDATORY: Load `references/quick-reference.md`. Write report using that template.
-
-## Step 6: Re-evaluation
-
-Compare dimension scores to prior report. Report mixed results explicitly. Stop at ≤2-point delta: "Score is stable."
+After producing the requested assessment, stop. A fresh review needs changed input,
+new evidence, or an explicit request; a low or stable score alone does not trigger it.

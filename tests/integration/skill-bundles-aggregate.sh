@@ -164,6 +164,46 @@ skills, _ = resolve_skills(
     installed_skills=None,
 )
 assert 'e2e-testing-patterns' in skills, f'e2e-testing-patterns not in {skills}'
+assert 'webapp-testing' not in skills, skills
+"
+
+run_case "product UI and Penpot intents stay distinct" "
+config = aggregate_bundles(repo_root)
+for path, text in [
+    ('src/components/Dashboard.tsx', 'import React from \"react\"; export function Dashboard() { return <div /> }'),
+    ('specs/my-feature/design.md', '# Design a web form'),
+    ('plugins/makato-ux/skills/polish/SKILL.md', '# Polish the design'),
+]:
+    skills, _ = resolve_skills([path], config, file_texts={path: text})
+    assert 'penpot-uiux-design' not in skills, (path, skills)
+    assert 'webapp-testing' not in skills, (path, skills)
+    assert 'ui-design-brain' not in skills, (path, skills)
+    if path.endswith('.tsx'):
+        assert 'frontend-design' in skills, (path, skills)
+    else:
+        assert 'frontend-design' not in skills, (path, skills)
+skills, _ = resolve_skills(['specs/my-feature/penpot-design.md'], config)
+assert 'penpot-uiux-design' in skills, skills
+assert 'frontend-design' not in skills, skills
+"
+
+run_case "only explicit docs intent routes Context7 automatically" "
+config = aggregate_bundles(repo_root)
+files = {
+    'src/local.py': 'import pathlib\nfrom . import internal',
+    'src/existing.ts': \"import { z } from 'zod';\nconst schema = z.string();\",
+    'docs/example.md': '# Example',
+    'plugins/makato-doc/skills/example/SKILL.md': '# Example skill',
+}
+for path, text in files.items():
+    skills, _ = resolve_skills([path], config, file_texts={path: text})
+    assert 'context7' not in skills, (path, skills)
+for paths in [[], list(files)]:
+    skills, _ = resolve_skills(paths, config, file_texts=files, task_text='Check docs for Zod v4')
+    assert skills.count('context7') == 1, (paths, skills)
+skills, warnings = resolve_skills([], config, installed_skills=set(), task_text='Check docs for Zod v4')
+assert 'context7' not in skills, skills
+assert any(w['code'] == 'missing-skills' and 'context7' in w['skills'] for w in warnings), warnings
 "
 
 run_case "README.md routes to crafting-effective-readmes" "

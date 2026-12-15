@@ -1,0 +1,1 @@
+../skills/impeccable-frontend-design/reference/spatial-design.md

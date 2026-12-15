@@ -7,7 +7,7 @@ description: >-
   approved and the user is ready to write code. Trigger keywords:
   implementation, coding changes, test updates, PR creation, execute change,
   apply design, implement change request.
-version: "1.6.2"
+version: "1.7.0"
 argument-hint: "[ISSUE-KEY]"
 allowed-tools: Bash
 metadata:
@@ -72,7 +72,6 @@ References are loaded **at point-of-use only** — never pre-loaded. Each entry 
 | `@shared/path-resolution.md` | Step 1.5 | always |
 | `@references/implementation-guidelines.md` | Step 2 | always |
 | `@references/test-generation-guide.md` | Step 3 | test infrastructure present |
-| `@references/test-generation-guide.md` | Step 4 | test infrastructure present |
 | `@shared/commit-message-format.md` | Step 7 | always |
 
 **Do NOT load** any reference before the step listed above. Loading `test-generation-guide.md` before confirming that test infrastructure exists wastes context on a branch the skill may never enter.
@@ -97,6 +96,9 @@ Read the design artifact at `specs/<issue-key>/design.md`:
 - Extract: affected files, solution approach, implementation plan, test strategy, test scope, risks
 - Review implementation steps to understand the execution sequence
 - Note the test scope decision (module-only vs full suite)
+- Retain any `## API Evidence` from the design, and applicable citations already supplied by
+  analysis, as optional `API_EVIDENCE`. Forward them without repeating the lookup; absence
+  is not an error and does not imply the APIs were verified.
 
 If `specs/<issue-key>/spec-delta.md` exists, read it and store its full content as
 `SPEC_DELTA_CONTEXT`; otherwise `SPEC_DELTA_CONTEXT` is absent (no error, no warning —
@@ -238,25 +240,15 @@ ACTUAL_BRANCH="$(git -C <REPO_ROOT> branch --show-current)"
 
 ### Step 2: Implement Changes Following Design
 
-The file modifications are performed by a write-capable **`change-implementer`** subagent, not
-inline in this skill's context. This keeps the write phase off the main `execute` context —
-which already carries `analyze` + `design` + Step 1.5 repository discovery + every file read
-so far — and gives technology skills (including the mandatory `context7`) a natural injection
-point, mirroring `makato-build`'s isolated `coder`. See `agents/change-implementer.md`.
-
-**MANDATORY: The agent loads `@references/implementation-guidelines.md`** before writing any code — this is enforced by the agent prompt and covers absolute-path conventions, scope cap (15 files), and context7 lookup obligation.
+Dispatch `change-implementer` to isolate the write phase. The agent owns implementation
+guidance and any missing API evidence.
 
 **2.1: Resolve recommended skills (optional).** If the design artifact carries a
 `## Recommended Skills` section, parse the bullet list and capture it as
-`recommended_skills[]` to forward below. This field is populated by `design` Step 4.5,
-which calls the inject-skills resolver on the affected-file set — the same resolver
-`knowledge-scout` Step 0e uses — and writes the result into design.md automatically.
-For change requests designed before this feature shipped, or for runs where the
-resolver returned no results, the section will be absent: omit the field entirely in
-that case — do NOT pass an empty array. Independently of this field, the
-`change-implementer` agent always performs the mandatory `context7` lookup for any library the
-change touches (routing for source files is provided cross-plugin by makato-doc's
-`doc-code-docs` bundle; the agent prompt enforces it at the write phase regardless of routing).
+`recommended_skills[]` from `design` Step 4.5 (the inject-skills resolver). Omit the
+field when the section is absent or empty. Pass any applicable `API_EVIDENCE` from design:
+dependency/version, symbol or behavior, and source citation. The implementer fills gaps for
+new, changed or uncertain version-sensitive behavior, not unchanged imports or pure prose.
 
 **2.2: Dispatch `change-implementer` agent** to apply the changes.
 
@@ -280,20 +272,19 @@ ANALYSIS_PATH: <specs/<issue-key>/analysis.md>   # omit if not present
 RECOMMENDED_SKILLS: <array from 2.1>              # omit when absent
 PRIOR_LESSONS: <array from analysis.md sentinel>  # omit when absent or []
 SPEC_DELTA_CONTEXT: <full content of spec-delta.md from Step 1> # omit when absent
+API_EVIDENCE: <applicable target-version citations already available> # omit when absent
 ```
 
 When `SPEC_DELTA_CONTEXT` is present, the implementer MUST satisfy each SHALL statement in
 `## MODIFIED Requirements` — treat these as binding correctness constraints on par with
 `DESIGN_ARTIFACT`.
 
-The agent loads `@references/implementation-guidelines.md`-equivalent best practices, invokes
-any recommended skills and the mandatory `context7` lookup, then applies every file
-modification and creation the design specifies (absolute paths, existing conventions, no
-scope creep) in its own context.
+The agent applies the approved changes within scope and follows existing conventions.
 
 **Agent will return:** a summary with `status: implemented | blocked`, the list of files
-changed and created (each with a one-line rationale), skills/context7 consulted, and any
-notes or deviations.
+changed and created (each with a one-line rationale), skills consulted, API citations or
+unresolved gaps under `context7 / skills consulted`, and any notes or deviations. Retain the
+applicable citations as `API_EVIDENCE` for review; do not make the next role rediscover them.
 
 **Handle results:**
 - If `status = implemented`: record the changed/created file list (needed for Step 5.5's
@@ -374,23 +365,12 @@ plugins/makato-build/shared/build-log.sh "<KEY>" \
   '{"step":"tests-updated","status":"ok","data":{"skill":"execute","agent":"test-generation"}}'
 ```
 
-### Step 4: Run Test Suites
+### Step 4: Run Targeted Development Tests
 
-**MANDATORY: Load `@references/test-generation-guide.md`** — for test command detection patterns and stack-specific run conventions.
-
-**Detect test command** (README → package.json scripts → language conventions → Makefile → ask user if unclear).
-
-**Run unit/integration tests:**
-- Respect test scope from design (module-only vs full suite)
-- Execute: `<detected-test-command> [module-path-if-module-only]`
-- If tests fail: diagnose (implementation bug, incorrect test, environment), fix, re-run
-- Do not proceed until tests pass
-
-**Run E2E tests** (if they exist per design):
-- Detect E2E command (README, package.json `test:e2e`/`e2e`/`cypress`/`playwright`)
-- Execute E2E test command
-- If fail: check integration issues, fix, re-run
-- Do not proceed until E2E tests pass
+Use the commands and scope from Step 3 to run the changed behavior and affected callers
+with explicit test/module selectors. Fix failures and rerun affected tests. Record command,
+scope, result and relevant input state. Leave full suites and design-required E2E to
+`quality-guard` after review; targeted development results cannot replace that gate.
 
 ### Step 5: Verify Changes (Manual Check)
 
@@ -399,14 +379,15 @@ plugins/makato-build/shared/build-log.sh "<KEY>" \
 Start the application locally (check `package.json` `start`/`dev` scripts, or `rails server`, `python manage.py runserver`) and navigate to the affected feature. Verify against the happy path and each edge case listed in `analysis.md`. Look for regressions in adjacent workflows. Stop the dev server when done.
 
 **If changes are backend-only (no UI):**
-Confirm via test output that behavior is correct; optionally make test API calls via curl and check logs for unexpected warnings.
+Use targeted test output to check the affected behavior; optionally make test API calls via curl and check logs for unexpected warnings. Final-suite verification remains pending until Step 5.5.
 
 **Confirm requirements met:**
 Review the requirements from the analysis artifact — each requirement must be satisfied before proceeding.
 
 ### Step 5.5: Review and Verify Implementation (Loop Until Approved)
 
-This step runs code review first, then quality checks, forming a verification loop that ensures both code quality and test coverage before committing.
+This step runs independent code review first, then one final quality gate on the approved
+implementation. Do not reuse a pre-review suite result as the final gate.
 
 **Iteration Loop (max 3 iterations — if not resolved, surface to user):**
 
@@ -420,6 +401,7 @@ DESIGN_PATH: <specs/<issue-key>/design.md>
 ANALYSIS_PATH: <specs/<issue-key>/analysis.md>
 CHANGED_FILES: <list of modified/created files, relative to REPO_ROOT>
 DIFF: <output of: git -C <REPO_ROOT> diff>
+API_EVIDENCE: <applicable citations and unresolved gaps from Step 2> # omit when absent
 ```
 
 **Agent will return:**
@@ -430,14 +412,8 @@ DIFF: <output of: git -C <REPO_ROOT> diff>
 - Design alignment check
 - Requirements coverage check
 - Status: approved | changes_required
-
-**Handle results:**
-- If status = changes_required:
-  - Review critical and major issues
-  - Fix issues in code
-  - Continue to Step 5.5.2 (quality gate will catch if fixes need tests)
-- If status = approved:
-  - Continue to Step 5.5.2 (run quality gate on final code)
+Fix blocking review findings and return to Step 5.5.1; dispatch the final gate only
+after `approved`.
 
 **5.5.2: Dispatch `quality-guard` agent** to run quality checks.
 
@@ -448,12 +424,11 @@ DESIGN_PATH: <specs/<issue-key>/design.md>
 TEST_SCOPE: <from design: module-only | full-suite>
 MODULE_PATH: <if module-only, the module/package path>
 CHANGED_FILES: <list of modified/created files, relative to REPO_ROOT>
+API_EVIDENCE: <applicable citations and unresolved gaps from Step 2> # omit when absent
 ```
 
-The agent scopes its checks to the stacks `CHANGED_FILES` actually touches: a
-frontend-only change runs vitest + biome and skips backend pytest/ruff (and vice
-versa); when the change spans two or more code stacks it runs everything. Pass an
-accurate `CHANGED_FILES` list so the scoping is correct.
+Check affected stacks plus any broader checks or E2E required by the design. Reuse a
+unit/coverage run only if its command satisfies both requirements.
 
 **Agent will return:**
 - Lint status (pass/fail with errors)
@@ -462,17 +437,19 @@ accurate `CHANGED_FILES` list so the scoping is correct.
 - Unit test status (pass/fail with failures)
 - Coverage status (pass/fail with per-file metrics)
 - Integration test status (if applicable)
+- E2E test status (when required by design)
+- Execution evidence: commands, scopes, input state and outputs supporting each result
 - Overall gate status (PASS/FAIL)
 
 **Handle results:**
-- If gate PASSED and code-reviewer status was approved:
-  - Proceed to Step 6
-- Otherwise (gate FAILED, or gate PASSED but code-reviewer status was changes_required):
-  - If gate FAILED: fix blocker issues (add missing tests, fix type errors, fix lint issues)
-  - Go back to Step 5.5.1 (re-run code-reviewer on the current code)
-  - **Loop guard**: Track iteration count. If this is the 3rd iteration without approval, stop and report to user with details of blocking issues that prevent automatic resolution.
-
-**Why this sequence matters:** Code review can introduce new code paths (edge case handling, bug fixes). Running quality-guard AFTER code-reviewer ensures those changes are tested and meet coverage thresholds before committing.
+- If review and gate passed on the same implementation, proceed to Step 6.
+- On a review or gate failure, route repairs through `change-implementer`, rerun affected
+  development/runtime checks, refresh invalidated API evidence and restart at Step 5.5.1.
+  Do not run the final gate on code that lacks review approval.
+- On resume, reuse evidence only for matching command, state, scope and freshness. A
+  relevant change to source, tests, configuration, dependencies, design scope or runtime
+  state invalidates affected results.
+- After three iterations without both approvals, stop and report blockers.
 
 ```bash
 plugins/makato-build/shared/build-log.sh "<KEY>" \

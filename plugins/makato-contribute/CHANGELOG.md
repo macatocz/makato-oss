@@ -4,6 +4,13 @@ Changes are grouped by skill/agent/component. Within each group, latest version 
 
 ## [Unreleased]
 
+### Changed — purpose-fit skill authoring
+
+- **`makato-skill-creator` v1.4.0** accepts concise rules, routers, and stateful workflows
+  without invented phases or reference files. Plans retain explicit approval, suite
+  validation, and routing contracts; authoring bundles are optional and operation-scoped,
+  not blanket per-plugin skill fan-out.
+
 ### Changed — skills no longer declare a model role
 
 - **`makato-skill-creator`** — `references/frontmatter-spec.md` drops the `modelRole` optional field and its template-example line (no harness read it) and adds a validation rule: skills must not set `model:`. A skill runs on its session's model, chosen by the workflow-schema role (`skill_execution.role` → OMP `modelRoles`); a per-skill model would switch models mid-session and discard the prompt cache.

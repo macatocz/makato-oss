@@ -5,6 +5,12 @@ Changes are grouped by skill/component. Within each group, latest version on top
 
 ## [Unreleased]
 
+### Changed — purpose-fit skill evaluation
+
+- **`skill-judge` v2.9.0** scores concise utilities and stateful workflows against their
+  actual purpose using one evidence pass and gap-triggered references. D1–D8, weights,
+  grade bands, report fields, and advisory/read-only behavior remain unchanged.
+
 ### Fixed — `check-no-hardcoded-model.sh` passes again
 
 - **`analyze-log` v1.0.1** — `references/log-schema.md` examples show `model` as a placeholder

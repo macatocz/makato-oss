@@ -2,8 +2,9 @@
 name: context-scout
 model: haiku
 description: >-
-  Scan context/{REPO_NAME}/ directories for files relevant to a given feature.
-  Read-only discovery agent reusable across all makato-plan skills.
+  Resolve the selected repository's context index once and synthesize relevant
+  findings, preserving mandatory rules on index misses. Read-only; multi-repo
+  work uses one scoped dispatch per approved repository.
 disallowedTools: Write, Edit, Bash, NotebookEdit
 maxTurns: 10
 permissionMode: bypassPermissions
@@ -31,54 +32,32 @@ Your dispatch prompt provides:
 |---|---|
 | `FEATURE_SUMMARY` | The Jira ITDB issue summary and description |
 | `KEYWORDS` | Key terms extracted from the ITDB |
+| `REPO_ROOT` | Selected repository checkout (defaults to the caller's repository root) |
+| `REPO_NAME` | Selected repository identity from the approved repo list; do not infer a different name from a worktree suffix |
 
-You MUST NOT request additional inputs. If a field is missing, proceed with available data and note the missing field in the findings header.
+You MUST NOT request additional inputs. Missing feature fields are noted in the header. If the repository identity is absent, infer it only when the caller's `context/` has exactly one repo directory; otherwise return an explicit ambiguous-target finding for the caller. Never scan all repositories to compensate.
 
 ## Process
 
-### Step 1 — Locate context directories
+### Step 1 — Select one repository context
 
-Scan for context directories:
+Use the caller's selected `REPO_ROOT` and `REPO_NAME`. For multi-repo work the caller dispatches once per approved repository and keeps findings labeled by repo. Do not discover or add other repositories.
 
-```
-glob("context/*/")
-glob("context/*/index.yml")
-```
+Resolve `<REPO_ROOT>/context/<REPO_NAME>/index.yml` once. If it exists, read it first. Its optional `repo` field must match `REPO_NAME`; a wrong-repo index or path is a routing failure, not a fallback trigger.
 
-Context follows the multi-repo pattern: `context/{repo-name}/{type}/`
-where type = `codebase`, `harness`, `standards`, `product`, `learnings`.
+### Step 2 — Select sources without rediscovery
 
-### Step 2 — Use index for fast navigation
+On a nested-index hit, match KEYWORDS/FEATURE_SUMMARY against entries' `keywords`, title, summary and `path` (legacy `file` is accepted). Always include every `always: true` entry, harness/golden-rule/anti-pattern source, regardless of keyword overlap. Product direction is relevant for brainstorming/PRD; architecture and conventions are selected for the feature's affected area.
 
-If `context/index.yml` or `context/{repo}/index.yml` exists, read it first.
-Match keywords from the feature summary against index entries to narrow scope.
+Resolve entry paths relative to that index directory, apply its local `rule_aliases` when reconciling any supplied bundle paths, and deduplicate canonical paths before reading. Explicit entries may reference other files inside `REPO_ROOT`, but never sibling `context/<other-repo>/` namespaces or paths outside the target repo, including through symlinks. Do not read a flat index or scan directories after a usable nested-index hit.
 
-If no index exists, fall back to directory scanning.
+If the nested index is missing, a legacy `<REPO_ROOT>/context/index.yml` is usable only when its declared `repo` equals `REPO_NAME` and its selected paths obey the same target-repo guard. If there is no usable index, or it is empty, bound fallback to `<REPO_ROOT>/context/<REPO_NAME>/{harness,standards,codebase,product}/`: retain existing hard-rule sources first, then keyword-relevant files. Never scan sibling contexts, parent directories or all repositories.
 
-### Step 3 — Scan relevant directories
+### Step 3 — Read and synthesize once
 
-For each repo context directory, check:
+Read each selected file once; do not issue a headings-only read followed by a mandatory full reread. Preserve all applicable hard rules even without specs, keyword hits, or under a response-size preference. Distill other relevant areas into 2–3 actionable sentences. An unreadable mandatory source is an explicit coverage gap; never silently drop it.
 
-| Directory | What to look for |
-|---|---|
-| `product/` | Vision, roadmap, mission — always relevant for brainstorming |
-| `codebase/` | Architecture, patterns, structure — relevant if feature touches existing code |
-| `harness/` | Golden rules, constraints — relevant for identifying hard boundaries |
-| `standards/` | Conventions — relevant if feature implies new patterns |
-
-Grep file contents for `KEYWORDS` to find matches.
-
-### Step 4 — Read and synthesize
-
-For each candidate file:
-
-1. Read the headings (`grep "^#"`) to understand structure.
-2. If headings suggest relevance, read the full file.
-3. Distill into 2–3 actionable sentences focused on what matters for the feature.
-
-Context files average ~150 lines — reading them fully is well within budget.
-
-### Step 5 — Return synthesized findings
+### Step 4 — Return synthesized findings
 
 Return findings grouped by relevance tier. Each entry is a **synthesis** — not a path reference.
 
@@ -117,10 +96,12 @@ Relevance tier criteria:
 
 | Condition | Response |
 |---|---|
-| No `context/` directories found | Return findings with a note that no context directories exist; this is not a failure. |
-| No files match `KEYWORDS` | Return findings with empty sections and a note that no relevant context was found. |
-| A file exists but cannot be read | Skip it silently; continue with remaining files. |
-| Required input field missing | Note the missing field in the findings header; proceed with available data. |
+| Selected repo has no context | Return an explicit no-context note; never borrow another repo's context. |
+| No optional keyword match | Still return all applicable hard rules; note the optional-context miss. |
+| Index missing or empty | Use only the selected repo's bounded fallback; preserve existing hard rules. |
+| A selected file cannot be read | Name the coverage gap, especially for mandatory rules; synthesize the remaining sources. |
+| Repo identity ambiguous or an index/path belongs to another repo | Return a routing failure to the caller; do not broaden discovery. |
+| Feature input field missing | Note it in the findings header; proceed with available feature data. |
 
 ## What this agent does NOT do
 

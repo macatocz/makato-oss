@@ -41,11 +41,10 @@ question is optional or inferable from file context; if mandatory and blocking, 
 
 `plugins/<plugin>/config/skill-bundles.yml` maps changed-file globs (plus optional
 content-hint predicates) to recommended skills that `inject-skills` prepends into an
-agent's system prompt before dispatch. A newly created **technical** skill (see the
-gate above) must be registered here — in a **domain** bundle whose glob matches the
-user-authored source files where the skill's domain lives, not only in the self-dev
-`<prefix>-skills` bundle — or `inject-skills` will never recommend it for real work.
-See @routing-registration.md for the domain-vs-self-dev distinction.
+agent's system prompt before dispatch. Register a newly created **technical** skill
+against the source files where its domain is needed. A plugin's own skill documents
+are not a substitute for application-domain routing.
+See @routing-registration.md for domain routing and optional targeted authoring bundles.
 
 ## Schema
 
@@ -65,28 +64,30 @@ bundles:
 ```
 
 - `name` — globally unique across the **merged** registry (all plugins); a
-  collision raises HALT-006. Always prefix with the plugin's short name
-  (`<prefix>` = plugin name without `makato-`), e.g. `contribute-skills`.
+  collision raises HALT-006. Prefix with the plugin's short name
+  (`<prefix>` = plugin name without `makato-`), e.g. `contribute-frontmatter`.
 - `contains` / `task_contains` — optional OR-substring precision filters (see the
   wide-glob rule below).
 - `skills` — installed skill directory names; a name not installed in the target
   repo is silently skipped at runtime (D18), so this file is the strict gate.
 
-## The self-referential `<prefix>-skills` bundle
+## Optional Targeted Authoring Bundles
 
-Every plugin's registry has one bundle that fires when an agent edits the plugin's
-own skill files:
+Do not generate a blanket per-plugin `<prefix>-skills` bundle or list every technical
+skill merely because an agent edits the plugin's `SKILL.md` files. That fan-out loads
+unrelated execution guidance during prompt authoring.
+
+Add an authoring bundle only when a specific artifact/operation benefits from the
+selected skill. Use the narrowest useful glob and any needed content/task predicate;
+list only the skills that operation needs. A plugin may have no authoring bundle.
 
 ```yaml
-  - name: <prefix>-skills
+  - name: <prefix>-<authoring-operation>
     globs:
-      - "plugins/<plugin>/skills/**/*.md"
+      - "<specific-artifact-path>"
     skills:
-      - <every technical skill in the plugin>
+      - <skill-needed-for-that-operation>
 ```
-
-This is the bundle a newly-created skill is appended to. Its glob has ≥ 3 literal
-segments, so it is a **narrow** glob and needs no `contains` filter.
 
 ## Wide-glob precision-filter gate
 
@@ -94,8 +95,8 @@ A **wide glob** has ZERO literal path segments — every segment contains `*` or
 (e.g. `**/*`, `**/*.py`). A bundle whose glob is wide **and** recommends skills
 **must** declare either a `contains:` or a `task_contains:` predicate, or the
 pre-commit gate `validate-skill-bundles.sh` rejects it. A **narrow** glob (≥ 1
-literal segment) is exempt. The `<prefix>-skills` bundle is always narrow, so this
-rule only matters if you add extra content-routed bundles.
+literal segment) is exempt from that mechanical check, but still must route relevant
+guidance. A narrow `plugins/<plugin>/skills/**/*.md` glob is not proof of useful routing.
 
 ## Never add a `default` bundle
 

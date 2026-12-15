@@ -8,7 +8,7 @@ description: >-
   appended last, surfaces a no-match-fallback warning to callers, and raises
   HALT-006 when the `default` bundle is absent. Dispatched as a shared helper
   by `knowledge-scout` Step 0; never invoked directly by the user.
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 # inject-context
@@ -26,9 +26,10 @@ This skill is the **context-bundle resolver** that `knowledge-scout` calls befor
 existing dcp-specs discovery process. Given a task's predicted changed-file list, it
 returns the ordered rule-file paths the scout should pre-read.
 
-The resolver does NOT read rule-file contents — it returns paths only. Reading is the
-scout's job (so file-not-found tolerance, encoding, and size limits stay localised in
-the scout, not duplicated here).
+The helpers do NOT read rule-file contents or parse YAML. `resolve_bundles` selects
+raw registry paths; `resolve_context_paths` reconciles them with the selected
+repo's parsed nested index and canonicalizes paths (including symlinks). The scout
+owns index discovery, content reads and explicit missing-file reporting.
 
 ## 2. Inputs
 
@@ -38,6 +39,11 @@ The caller passes:
 |-------|------|-------------|
 | `changed_files` | `list[str]` | Project-relative paths the task will create or modify. May be empty (treated as a valid no-scope case — see § 4 contract item 5). |
 | `config` | `dict` | Parsed `context-bundles.yml`. The caller loads this from the installed `MAKATO_BUILD_ROOT`, never from the target repository or the skill's current directory. |
+
+The optional path-reconciliation helper also takes `repo_root`, the selected
+`repo_name`, the raw `rules`, the once-read nested `index` (parsed mapping or
+`None`), and task `keywords`. It returns canonical repo-relative paths; it does not
+search for an index or change `resolve_bundles`' tuple contract.
 
 The production config lives at `$MAKATO_BUILD_ROOT/config/context-bundles.yml`
 at runtime (source checkouts may use `REPO_ROOT/plugins/makato-build` only as
@@ -129,15 +135,23 @@ skill's `version`.
    `halt_code == "HALT-006"`. These are treated as the same operator-fixable category
    as the missing-default case (the registry is malformed).
 
+`resolve_context_paths` additionally rejects a declared wrong-repo index or a path
+escaping the selected target scope with the same typed HALT-006 error. It applies
+only that index's optional `rule_aliases`, includes all mandatory and keyword-matched
+entries, and deduplicates after substitution/aliasing. A missing or empty index never
+discards bundle rules. Mandatory sources are not subject to a file-count cap.
+
 ## 5. Reference Implementation
 
-The resolver is implemented in `$MAKATO_BUILD_ROOT/shared/inject_context.py`. Public
-API:
+The helpers live in `$MAKATO_BUILD_ROOT/shared/inject_context.py`. The existing
+`resolve_bundles(changed_files, config)` API is unchanged; repository reconciliation is
+an additional call:
 
 ```python
 import os
+from pathlib import Path
 import yaml
-from inject_context import resolve_bundles, BundleResolutionError
+from inject_context import resolve_bundles, resolve_context_paths, BundleResolutionError
 
 plugin_root = os.environ["MAKATO_BUILD_ROOT"]
 with open(os.path.join(plugin_root, "config", "context-bundles.yml")) as fh:
@@ -147,6 +161,13 @@ rules, warning = resolve_bundles(
     changed_files=["src/foo.ts", "src/bar.py", "migrations/001_init.sql"],
     config=config,
 )
+
+# The scout discovers this selected nested index once; never scan all repos.
+target_root = Path(os.environ.get("WORKTREE_PATH") or os.environ["REPO_ROOT"])
+repo_name = os.environ["REPO_NAME"]  # identity, not a worktree directory suffix
+index_path = target_root / "context" / repo_name / "index.yml"
+index = yaml.safe_load(index_path.read_text(encoding="utf-8")) if index_path.is_file() else None
+rule_paths = resolve_context_paths(target_root, repo_name, rules, index, keywords=["python"])
 ```
 
 Tests live in `$MAKATO_BUILD_ROOT/shared/test_inject_context.py` and run via stdlib
@@ -167,16 +188,19 @@ canonical call shape is:
 
 1. Parse `$MAKATO_BUILD_ROOT/config/context-bundles.yml` (PyYAML — already a project
    dependency). Do not probe `REPO_ROOT/plugins/makato-build`.
-2. Substitute the `{repo}` token in each rule path with the value of the agent's
-   `REPO_NAME` input.
-3. Call `resolve_bundles(changed_files, config)`.
+2. Read only the selected `<TARGET_ROOT>/context/<REPO_NAME>/index.yml` when present,
+   or use the caller's already resolved index. `TARGET_ROOT` is the validated
+   `WORKTREE_PATH` when supplied, otherwise `REPO_ROOT`.
+3. Call `resolve_bundles(changed_files, config)`, then
+   `resolve_context_paths(TARGET_ROOT, REPO_NAME, rules, index, KEYWORDS)`.
 4. On `BundleResolutionError` with `halt_code == "HALT-006"`: emit the halt entry and
    return.
 5. On `warning is not None`: append the warning to `build.jsonl` as `status: "warn"` and
    continue with the returned `rules` list.
-6. Resolve each relative rule beneath `REPO_ROOT` and pre-read only regular files
-   that exist. Missing target rules are normal greenfield/advisory misses and are
-   tolerated silently; suite-owned files are never resolved from this list.
+6. Pre-read each returned regular file at most once under `TARGET_ROOT`. Missing
+   aspirational rules are explicit advisory misses; never substitute suite-owned
+   or other-repository files. Keep every hard rule read even when the later specs
+   index is absent or empty. No second index lookup follows a usable nested hit.
 
 ### Caller decision tree for response states
 
@@ -209,7 +233,7 @@ has at least the `default` bundle's rules to work from.
 
 ## 7. R1 Output Contract
 
-This skill produces no R1 envelope of its own — it is a pure-function helper consumed by
+This skill produces no R1 envelope of its own — it is a path-only helper consumed by
 `knowledge-scout`. The scout's R1 envelope reflects any HALT-006 or warning surfaced by
 the resolver (see `plugins/makato-build/agents/RETURN-CONTRACT.md`).
 
@@ -238,13 +262,10 @@ NEVER swallow a `BundleResolutionError` and continue with an empty rules list.
 > be translated to HALT-006 and the session must stop so the operator can repair the
 > registry before re-dispatch.
 
-NEVER skip the `{repo}` token substitution (step 2) before passing paths to the scout.
-> WHY: Rule paths in `context-bundles.yml` contain the literal string `{repo}` (e.g.
-> `context/{repo}/standards/typescript.md`). Passing unsubstituted paths to the scout's
-> file-read step will silently produce misses for every rule file — the path doesn't
-> exist on disk as-is. Missing rule files are tolerated silently (§6 step 6), so
-> there is no error; the scout simply has no context rules injected, which defeats the
-> entire purpose of this skill.
+NEVER pass unresolved `{repo}` tokens or another repository's aliases to the scout.
+> WHY: `resolve_context_paths` must reconcile the selected repo's bundle paths before
+> content reads. Unresolved templates become false misses; globalizing a local alias
+> silently changes other repositories' layouts.
 
 NEVER call `resolve_bundles` with a `config` argument that is not a fully parsed dict.
 > WHY: If YAML parsing fails and the caller passes `None` or a string, the resolver
@@ -255,8 +276,8 @@ NEVER call `resolve_bundles` with a `config` argument that is not a fully parsed
 
 ## 9. What this skill does NOT do
 
-- It does not read rule-file contents — only paths. File I/O belongs to the scout.
-- It does not parse YAML — the caller passes a pre-parsed `dict`.
+- It does not read rule-file contents — only paths; canonicalization may resolve symlinks.
+- It does not parse YAML or discover indexes — the caller passes parsed mappings.
 - It does not log to `build.jsonl` — it returns a warning tuple; the caller logs.
 - It does not emit halts — it raises a typed exception carrying the halt code; the
   caller emits the halt.

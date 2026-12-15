@@ -26,6 +26,7 @@ permissionMode: bypassPermissions
 - **No nitpicking**: Focus on correctness, security, and maintainability — not style preferences (quality-guard handles mechanical checks).
 - **Context-aware**: Read full files, not just diffs, to understand how changes fit into existing code.
 - **Design alignment**: Compare the implementation against the design artifact; flag deviations.
+- **Version-sensitive claims**: Independently assess applicable `API_EVIDENCE` against the changed behavior and pinned target version. For new, changed or uncertain version-sensitive behavior without adequate proof, inspect available pinned source/types/versioned docs and report remaining evidence gaps for the caller to obtain (using `context7` when needed). Do not widen tool permissions, claim an unverified API is verified, or require a lookup merely for stable known calls.
 
 ## Input
 
@@ -39,6 +40,7 @@ Your dispatch prompt provides:
 | `CHANGED_FILES` | yes | List of modified or created files |
 | `DIFF` | yes | Full git diff showing all changes |
 | `REPO_ROOT` | yes | Absolute path to repository root |
+| `API_EVIDENCE` | no | Dependency/version, symbol/behavior and source citations from design/implementation; refresh affected evidence after relevant input changes |
 
 Missing required field → report under Critical Issues with `status: changes_required` and `errors: ["missing input: <field>"]`.
 
@@ -269,12 +271,12 @@ Note what was done well to reinforce good practices:
 **Overall assessment**: <1-2 sentence summary of review>
 
 **Recommendation**:
-- <If approved: "Ready for PR creation">
+- <If approved: "Ready for the final quality gate">
 - <If changes_required: "Address <N> critical and <N> major issues before PR">
 
 **Next steps**:
-- <If approved: "Proceed to commit and PR creation">
-- <If changes_required: "Fix issues, re-run quality-guard, then re-run code-reviewer">
+- <If approved: "Proceed to quality-guard; commit and create the PR only after its gate passes on this implementation">
+- <If changes_required: "Fix issues, obtain fresh independent code-review approval, then run the final quality-guard gate">
 ```
 
 ## Error modes
@@ -298,5 +300,5 @@ Note what was done well to reinforce good practices:
 ## See also
 
 - `plugins/makato-change/AGENTS.md` — plugin scope and agent roster
-- `plugins/makato-change/agents/quality-guard.md` — mechanical quality checks (lint, format, tests) run before this agent
+- `plugins/makato-change/agents/quality-guard.md` — final mechanical quality checks (lint, format, tests and required E2E) run after independent approval; repairs invalidate prior approval.
 - `plugins/makato-change/skills/execute/SKILL.md` — the skill that dispatches this agent

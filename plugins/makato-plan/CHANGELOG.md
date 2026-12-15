@@ -5,6 +5,16 @@ Changes are grouped by skill/agent/component. Within each group, latest version 
 
 ## [Unreleased]
 
+### Changed — focused planning interviews and diagram guidance
+
+- **`stress-test-artifact` v1.7.0** resolves material risks one decision at a time and
+  stops when they are decided or explicitly parked, retaining Q#/D# provenance.
+- **`create-architecture` v1.2.0** carries forward established answers and asks only
+  about gaps, contradictions, uncovered NFR approaches, or evidenced scope changes.
+  Explicit design approval and critical pending-section blocks remain required.
+- **`excalidraw-diagram-generator` v1.1.0** loads only the selected diagram guidance;
+  icon tooling stays on icon-request paths, with the existing JSON/output contract.
+
 ### Changed — route subagents through shared model roles
 
 - Removed the `modelRole:` frontmatter from every agent; no harness read it. Each agent now declares a Claude Code `model:` alias derived from its shared role in `config/agent-roles.yml`. Under OMP, the same role reaches the agent via `task.agentModelOverrides` (`"@<role>"`), which `scripts/select-model-profile.sh` merges into the OMP config.

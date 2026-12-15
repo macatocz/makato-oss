@@ -1,12 +1,12 @@
 ---
 name: e2e-testing-patterns
 description: >-
-  Build reliable E2E test suites with Playwright using Page Object Model,
-  fixtures, auth state management, waiting strategies, and network mocking —
-  e2e-tests, playwright, flaky-tests, ci-testing, accessibility-tests,
-  visual-regression, browser-testing, parallel-workers, storageState. Use
-  when implementing or debugging end-to-end tests for a production UI.
-version: "1.1.0"
+  Author or repair repeatable Playwright E2E suites using Page Object Model,
+  fixtures, auth state management, waiting strategies, and network mocking.
+  Use for flaky tests, CI testing, accessibility/visual-regression assertions,
+  parallel workers, and storageState. For interactive verification or debugging
+  of a running app without suite changes, use webapp-testing instead.
+version: "1.2.0"
 metadata:
   last_updated: "2026-08-05"
 ---
@@ -26,6 +26,8 @@ metadata:
 - Unit-level logic — use unit tests (faster, more precise)
 - API contract validation — use integration tests
 - Edge cases that don't involve user-visible behaviour — too slow for E2E
+- Interactive browser spot-checks, screenshots, or runtime diagnosis without suite changes —
+  use `webapp-testing`. A Playwright import alone does not require a separate MCP session.
 
 ---
 

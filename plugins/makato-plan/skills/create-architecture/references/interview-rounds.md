@@ -1,11 +1,12 @@
-# Architecture Interview Rounds — Full Question Bank
+# Architecture Interview — Gap Prompts
 
-Load this file ONLY at the start of Step 3 (Architecture Interview).
-Do NOT load during any other step — the question bank is large and contaminates completeness validation.
+Load only when an identified gap needs a question prompt. Select the applicable topic;
+skip covered answers and irrelevant topics. The groups below are not mandatory rounds.
+Ask one decision at a time and stop when applicable concerns are sourced or parked as Q#.
 
 ---
 
-## Round 1 — System Context & Boundaries
+## System Context & Boundaries
 
 Reject vague architecture terms before recording any answer: "microservices" needs service boundaries and justification; "cache" needs type, invalidation strategy, and TTL; "message queue" needs topic design and consumer groups.
 
@@ -17,18 +18,23 @@ Reject vague architecture terms before recording any answer: "microservices" nee
 
 ---
 
-## Round 2 — Design Decisions & Data
+## Design Decisions & Data
 
-- **Key technical decisions** — "What are the 3-5 most impactful technical choices we need to make? For each: what options did you consider, what did you choose, why, and what trade-offs are we accepting?"
+- **Key technical decisions** — "Which material technical choice is still unresolved?
+  What options fit the established constraints, what do you recommend, why, and what
+  trade-offs would it accept?"
 - **Data model** — "What entities exist? Relationships? Storage technology (SQL/NoSQL/object store)? Schema evolution strategy? Expected data volumes? Retention policy?"
 - **API design** — "REST/GraphQL/gRPC/events? Key endpoints or operations? Versioning strategy? Authentication and authorization approach? Error handling patterns? Rate limiting?"
-- **Security considerations** — mandatory for every feature. "Authentication mechanism (OAuth/SAML/API keys)? Authorization model (RBAC/ABAC/custom)? Data sensitivity classification? Encryption at rest and in transit? Compliance requirements from PRD NFRs — how do we meet them?"
+- **Security coverage** — check inherited authentication/authorization, data sensitivity,
+  and applicable PRD compliance requirements for every feature. Ask only about missing
+  or contradictory controls; do not invent a new model where the approved one suffices.
 
 ---
 
-## Round 3 — Operations & Quality
+## Operations & Quality
 
-Depth varies by scope — skip sub-topics that are clearly not applicable for the feature.
+Probe only uncovered NFR approaches or affected operational concerns. Respect the project's
+Development/Production scope; record why a topic is not applicable rather than inventing it.
 
 - **Performance approach** — "How do we meet the NFRs from the PRD? Specific techniques: CDN, caching (what type, invalidation strategy, TTL), pagination, lazy loading, connection pooling, async processing. Where are the likely bottlenecks?"
 - **Deployment strategy** — "Blue-green, canary, rolling, feature flags? Rollback plan if it goes wrong? Environment topology (dev/staging/prod)? Infrastructure as code? CI/CD pipeline changes needed?"

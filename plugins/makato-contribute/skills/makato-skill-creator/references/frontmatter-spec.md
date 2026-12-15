@@ -15,9 +15,13 @@
 | `argument-hint` | string | Hint shown in autocomplete (e.g., `[issue-number]`) |
 | `disable-model-invocation` | boolean | Prevent Claude from auto-invoking |
 | `user-invocable` | boolean | Hide from `/` menu if false |
-| `allowed-tools` | list | Tools allowed without permission prompts |
+| `allowed-tools` | string or list | Only the tools and permission scopes the skill needs |
 | `deprecated` | boolean | Mark skill as deprecated |
 | `deprecated_since` | string | Version when deprecation started |
+
+`compatibility`, `metadata`, and `argument-hint` describe real integration needs; they are
+not universally required. Follow the target plugin's contract rather than inventing fields
+to satisfy a judge. The suite validator requires `name`, `description`, and `version`.
 
 ## Format Example
 
@@ -33,10 +37,10 @@ argument-hint: "[target]"
 ## Description Best Practices
 
 The `description` field is how Claude decides when to load the skill. Follow Anthropic's pattern:
-- **What + When** in a single line: what the skill does, then when to use it
-- Embed trigger words naturally: "brainstorm, explore ideas, creative exploration"
-- Put the key use case first (truncated at 1,536 chars in skill listing)
-- No YAML multiline (`>-`) — keep it as a single string
+
+- State what the skill does and when it applies; embed useful trigger words naturally
+- Put the key use case first
+- Use a quoted string or a correctly indented YAML block scalar for multi-line content
 
 ## Validation Rules
 
@@ -48,7 +52,7 @@ The `description` field is how Claude decides when to load the skill. Follow Ant
 
 ## Common Mistakes
 
-- Forgetting quotes around version: `version: 1.0.0` → INVALID (parsed as float)
+- Unquoted `colon: space` in a plain scalar can break YAML — quote it or use a block scalar
 - Using underscores in name: `my_skill` → INVALID (must be kebab-case)
-- Using `>-` for description: works but single line is preferred
-- Using a separate `triggers` field: embed trigger words in description instead
+- Missing or malformed semver — use a quoted string such as `"1.0.0"`
+- Using a separate `triggers` field instead of activation criteria in the description

@@ -4,7 +4,7 @@ description: >-
   Bridge a shaped Jira story, GitHub issue, or any work unit to an implementation plan — tasks, file
   targets, unit/integration test strategy, acceptance mapping. Use to start a build session before
   implement-tdd or implement-goal.
-version: "1.16.0"
+version: "1.17.0"
 argument-hint: "[work-item-key] [--autonomous]"
 allowed-tools:
   - Bash
@@ -344,16 +344,15 @@ implementation. Treat every decision record as a fixed constraint — do not re-
 Run:
 `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-refine","story":"<key>","step":"load-artifacts","status":"ok","data":{"files_read":[…]}}'`
 
-### Step 5.5 — Load knowledge graph (conditional)
+### Step 5.5 — Resolve repository context once
 
-Before exploring the local `context/` directory, attempt to load knowledge from the project specs
-repository:
+Use the selected target repo identity as REPO_NAME (normally the last segment of REPO_ROOT, not a
+worktree suffix). Extract KEYWORDS from the story title and description.
 
-Derive REPO_NAME from the last path segment of the target repo root. Extract 5–10 key terms from the
-story title and description (from `stories.json`) as KEYWORDS.
-
-Dispatch the `knowledge-scout` agent with REPO_ROOT, REPO_NAME, and KEYWORDS. The agent handles
-project specs discovery internally (makato.config.json → in-repo `specs/` → skip).
+Dispatch `knowledge-scout` with REPO_ROOT, WORKTREE_PATH, MAKATO_BUILD_ROOT, REPO_NAME, KEYWORDS, and
+any predicted CHANGED_FILES already known from the story (otherwise `[]`). The scout resolves the
+selected repo's nested context index and bundle rules once; only an index miss permits its bounded
+specs/legacy fallback. Never drop hard rules because the specs index is missing or empty.
 
 Receive the Knowledge Scout Findings and:
 
@@ -365,18 +364,19 @@ Receive the Knowledge Scout Findings and:
 Run:
 `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-refine","story":"<key>","step":"load-knowledge-graph","status":"ok","data":{"loaded":<true|false>,"source":"<local|none>","constraints":<N>}}'`
 
-If the agent returns `loaded: false`: log and continue to Step 6 without change.
+If the agent returns `loaded: false`, log the explicit no-source result and continue. A HALT-006
+routing/configuration failure stops refinement; a mandatory-source coverage gap must be resolved
+before approving the plan. Retain the returned source-path metadata to avoid a second context pass.
 
 When constraints are found, include a summary line in the plan header presented to the user:
 
-> "Knowledge graph: {N} hard constraints loaded from project specs ({source}). Applied to all
-> tasks."
+> "Repository context: {N} hard constraints loaded ({source}). Applied to all tasks."
 
 ### Step 6 — Explore the codebase
 
 Before exploring code files, locate `AGENTS.md` and `CLAUDE.md` at the root of the target codebase
 (`git -C "$WORKTREE_PATH" rev-parse --show-toplevel`). Read whichever exist from `$WORKTREE_PATH`;
-read spec artifacts from `$REPO_ROOT`.
+read spec artifacts from `$REPO_ROOT`. If both names resolve to the same file, read it only once.
 
 Extract:
 
@@ -387,20 +387,10 @@ Extract:
 Treat these as hard constraints on the implementation plan: tasks and file targets must not violate
 them. If neither file exists: proceed without them.
 
-**Check for pre-built context before reading code directly:**
-
-1. Look for a `context/` directory under `$WORKTREE_PATH`. If absent, skip to direct exploration
-   below.
-2. If `$WORKTREE_PATH/context/` exists: a. Check for `index.yml` or `index.md` — if found, read the
-   `generated:` or `Last updated:` timestamp. b. If the timestamp is within 30 days: read the
-   relevant sections — `codebase/patterns.md`, `codebase/structure.md`, `codebase/architecture.md`,
-   `harness/golden-rules.md`, `standards/` (any files present). Use these as the primary source for
-   the exploration steps below; direct file reads validate and supplement. c. If the timestamp is
-   older than 30 days or no timestamp is found: note it as potentially stale, proceed with direct
-   codebase exploration, and treat these files as hints only.
-3. Optionally run
-   `gh pr list --repo <org>/<repo> --state merged --limit 10 --json title,mergedAt,files` (if the
-   GitHub MCP or `gh` CLI is available) to surface recent merged changes before reading files.
+**Reuse the context already resolved in Step 5.5.** Do not probe a separate flat `context/index.yml`,
+repeat a broad context scan, or reread returned source paths. Use synthesized constraints and
+architecture to guide direct exploration. Validate stale or incomplete implementation facts against
+the affected source files; an index timestamp alone never invalidates hard rules.
 
 Using the story description and architecture context as a guide, read the target codebase from
 `$WORKTREE_PATH` to identify:

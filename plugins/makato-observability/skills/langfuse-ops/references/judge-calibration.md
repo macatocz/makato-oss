@@ -4,6 +4,8 @@ Validate LLM-as-a-Judge outputs against human labels using a Langfuse dataset
 experiment. Default to **simple mode** (accuracy only) unless the user asks for
 confusion-matrix metrics, thresholds, or production-automation validation.
 
+Explaining calibration requires only public docs. Before reading a real dataset, cross the instance-access guard in SKILL.md. Confirm the target dataset, experiment creation, model/provider, and cost-bearing execution before running calibration; documentation advice does not authorize a dataset run.
+
 ## Mode Selection
 
 | Condition | Mode |
@@ -16,8 +18,7 @@ confusion-matrix metrics, thresholds, or production-automation validation.
 
 1. Confirm: dataset name, ground-truth label location in `expectedOutput`,
    judge prompt name/version, judge model, label vocabulary.
-2. **Fetch current experiment SDK docs before writing any code** — the SDK
-   changes frequently; do not rely on memory:
+2. **Verify experiment APIs for the consumer's installed/locked SDK before writing new or changed code** — use adequate version-bound evidence, or fetch the missing guidance:
    - https://langfuse.com/docs/evaluation/experiments/experiments-via-sdk
    - https://langfuse.com/docs/evaluation/experiments/datasets
 3. Run the judge prompt against each dataset item `input` as a Langfuse
@@ -39,7 +40,7 @@ confusion-matrix metrics, thresholds, or production-automation validation.
 
 ## Simple Mode Metrics
 
-```
+```text
 exact_match = 1 if actual == expected else 0
 accuracy    = sum(exact_match) / valid_rows
 ```
@@ -52,7 +53,7 @@ Per-row: classify each valid row as TP/FP/FN/TN using the user-defined
 positive and negative labels.
 
 Aggregate:
-```
+```text
 accuracy  = (TP + TN) / valid_rows
 precision = TP / (TP + FP)          # undefined if TP+FP == 0
 recall    = TP / (TP + FN)          # undefined if TP+FN == 0

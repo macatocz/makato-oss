@@ -29,22 +29,33 @@ one plugin and can be treated as cross-cutting obligations for the whole suite.
 
 ## Documentation-skill obligations
 
-These four skills are **cross-cutting obligations**, not opt-in conveniences. The same
-rules are stated suite-wide in the repo-root `AGENTS.md` (§ *Documentation skills*, emitted
-by `scripts/regenerate-agents.sh`) so every agent sees them:
+Use these skills for their stated scope. API evidence is mandatory when needed for
+correctness; an external lookup is not mandatory merely because a file imports a library.
 
 | Skill | When it is mandatory |
 |-------|----------------------|
-| `context7` | **Every code-creating agent**, before writing code that touches a library, framework, SDK, or API — look up current docs via Context7 instead of relying on training data. |
+| `context7` | Explicit library-documentation requests, or new, changed, or uncertain version-sensitive API behavior that lacks adequate evidence for the target dependency version. |
 | `crafting-effective-readmes` | Whenever a `README.md` is created or updated. |
 | `markdown` | Whenever any `.md` file is authored or edited (structure, fences, lint compliance). |
 | `writing-clearly-and-concisely` | Whenever prose is written or edited in any `.md` (or commit/error messages). |
 
-`config/skill-bundles.yml` encodes the machine-routable subset of these obligations
-(`doc-code-docs` → context7 near source files; `doc-readme` → README skills; `doc-markdown`
-→ markdown on lint-bearing files). Broad "every file" coverage that a `contains:`-guarded
-glob cannot express precisely is carried by the AGENTS.md rules above — that is the
-authoritative source.
+For API work, establish the target version from the selected repository's manifest, lockfile,
+or installed dependency; use “latest” only when requested. Reuse supplied evidence, pinned
+source/types, or versioned official documentation when it covers the symbol and behavior in
+question. Use Context7 to fill a missing API fact, not to recheck an unchanged known idiom,
+internal import, or pure Markdown edit.
+
+Carry a short dependency/version, symbol/behavior, and source citation through existing
+design, dispatch, and result context so implementers and reviewers can reuse it. Refresh
+only when the relevant dependency version, API use, source revision, or assumptions change.
+An explicit documentation request still fetches the requested evidence. If Context7 is
+unavailable or its result does not establish the target version, report that gap, use an
+available authoritative source, and never describe an unverified API as checked.
+
+`config/skill-bundles.yml` routes explicit lookup requests via task text (`doc-code-docs`),
+README work via `doc-readme`, and lint-bearing Markdown via `doc-markdown`. File paths and
+imports alone cannot establish that an API lookup is needed; the role applying this policy
+makes that decision.
 
 ## Skill Authoring
 
@@ -69,18 +80,10 @@ makato-doc/
 └── README.md
 ```
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves documentation authoring, not code authoring or suite infrastructure
 - [ ] Skills are self-contained (no `../` escapes)
 - [ ] Skill frontmatter present (name, description, version-semver)
 - [ ] `config/skill-bundles.yml` bundles keep plugin-prefixed names; wide globs carry `contains:`
-- [ ] Documentation-skill obligations kept in sync with repo-root AGENTS.md § *Documentation skills*
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-doc): description`
+- [ ] Documentation-skill triggers and API evidence handoffs match the policy above

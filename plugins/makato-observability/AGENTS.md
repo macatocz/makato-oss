@@ -50,7 +50,7 @@ Provide LLM-observability skills for tracing, monitoring, and debugging LangGrap
 - No `../` paths in skill files. To share content across skills, add a `shared/` symlink at the skill root pointing to the plugin's `shared/` directory (Claude Code preserves within-plugin symlinks in the install cache)
 - References loaded at point of use, not front-loaded
 - Frontmatter required: `name`, `description`, `version`
-- Every Langfuse-touching skill MUST start with credential setup (`LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`) via `AskUserQuestion` — no default endpoint is assumed, and the three deployment paths (Langfuse Cloud / self-hosted / e2e-local) are first-class choices. See § *Langfuse deployment stance*.
+- Classify the task before acquiring credentials. Public documentation and local SDK review require no Langfuse credentials or connectivity probe. Before accessing private data or connecting to an instance, collect/confirm `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, and `LANGFUSE_SECRET_KEY` via `AskUserQuestion` without asking for secret values in chat. No default endpoint is assumed; Langfuse Cloud / self-hosted / e2e-local remain first-class choices. See § *Langfuse deployment stance*.
 - OTel skills MUST default to OTLP HTTP/protobuf (Langfuse-compatible), not gRPC, unless the caller explicitly names a gRPC-only collector
 - Instrumentation code emitted by skills MUST use the OpenTelemetry SDK directly (Tracer + spans + resource attrs). Skills MUST NOT emit LangChain-classic `CallbackHandler`, LiteLLM-direct, or PydanticAI wiring examples — those framework-callback bridges are not the primary code path here
 
@@ -82,20 +82,12 @@ makato-observability/
 └── CHANGELOG.md
 ```
 
-## Versioning
-
-- No `version` in `plugin.json` (repo versioned via release-please + git tags)
-- Skill versions: bumped in `SKILL.md` frontmatter per feature PR
-- `CHANGELOG.md`: updated with each PR
-
 ## PR Checklist
 
 - [ ] Serves the plugin goal — instruments a LangGraph agent or Python service for runtime observability via OTel SDK
 - [ ] Skill is self-contained (no `../` outside its own directory or `shared/` symlink)
-- [ ] Langfuse skills gather credentials via `AskUserQuestion` before writing code
+- [ ] Public docs/local review skip authentication; instance access confirms the deployment and credentials before connecting
 - [ ] OTel skills default to OTLP HTTP/protobuf unless a gRPC collector is named
 - [ ] Instrumentation code uses OpenTelemetry SDK directly — no LangChain `CallbackHandler`, LiteLLM-direct, or PydanticAI wiring
 - [ ] Semantic-convention attribute names come from `shared/` — not invented
 - [ ] No hosting-provider or cluster-specific names in prose, examples, or templates — see § *Langfuse deployment stance*
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-observability): description`

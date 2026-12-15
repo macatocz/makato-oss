@@ -1,18 +1,23 @@
 ---
 name: makato-skill-creator
-description: "Use when a contributor wants to add a skill to an existing makato plugin — creates a complete, working skill with real workflows, references, templates, and routing registration, all validated against suite guardrails. Keywords: create skill, new skill, add skill to plugin, write a skill"
-version: "1.3.0"
+description: "Create a complete skill in an existing makato plugin: choose fitting rules, routing, or workflow; review the plan; build after approval and validate suite conventions. Keywords: create skill, new skill, add skill to plugin, write a skill"
+version: "1.4.0"
 allowed-tools: Read Write Glob Bash(./scripts/*) Bash(./plugins/*/pre-commit/*) Bash(python3 *) Bash(cp *) Bash(open *) Bash(xdg-open *)
 ---
 # makato-skill-creator
 
 ## When to Use
 
-Use when a contributor wants to add a fully-realized skill to an existing makato plugin. This skill does not generate empty stubs — it creates complete, working skills with real workflows, references, and templates, all validated against makato suite guardrails.
+Use when a contributor wants to add a working skill to an existing makato plugin.
+Produce the smallest complete form that serves its purpose: rules, a router, or a
+stateful workflow. References and templates are optional, not evidence of quality.
 
 ## Workflow
 
-This skill follows a strict 3-phase workflow: **Plan → Present → Build**. No files are created until the user explicitly approves the plan.
+This skill follows **Plan → Present → Build**. Temporary plan/review files may be created
+in Present; no skill or plugin files are created or changed until the user explicitly
+approves the plan. Missing approval in a headless run returns to the coordinator;
+silence, empty feedback, or a failed browser launch is not approval.
 
 ---
 
@@ -20,16 +25,9 @@ This skill follows a strict 3-phase workflow: **Plan → Present → Build**. No
 
 #### Step 1: Identify Target Plugin
 
-Use `AskUserQuestion` with selectable options, enumerating installed plugin names from
-`plugins/*/. claude-plugin/plugin.json` (glob, then strip path to get the name):
-
-```
-Question: "Which makato plugin should this skill be added to?"
-Options: [<list of plugin names from plugins/*/. claude-plugin/plugin.json>]
-```
-
-Do NOT ask with freeform prose — the first interaction must offer known valid choices, not
-a blank field. If the glob returns zero results, fall back to freeform and warn.
+If the request already names a plugin, validate it without asking again. Otherwise use
+`AskUserQuestion` with selectable options enumerated from
+`plugins/*/.claude-plugin/plugin.json`. If no plugins are found, warn and ask for the target.
 
 Validate:
 
@@ -66,29 +64,30 @@ Apply the decision test:
 - If unclear → discuss with the user, explain which plugin might be more appropriate
 - If misaligned → recommend a different plugin or suggest creating a new one
 
-#### Step 4: Design the Skill Workflow
+#### Step 4: Choose the Skill's Form
 
-Based on the user's description, design a multi-step workflow:
+Load @references/skill-authoring-rules.md while designing the skill; reuse it during Build
+unless the rules change.
 
-1. Break the skill's function into concrete, numbered steps
-2. Each step must be actionable (not vague — "Generate X" not "Handle X")
-3. Include validation points where the skill should check its work
-4. Identify what reference files the skill needs (domain knowledge, rules, examples)
-5. Identify what template files the skill needs (structured output patterns)
-6. Consider error paths and edge cases
+| Need | Fitting form | Include |
+| ---- | ------------ | ------- |
+| A bounded transformation or judgment | Concise rules | Inputs, decision constraints, output, meaningful failure cases |
+| Distinct operations needing different guidance | Router | Selection conditions and point-of-use references |
+| Ordered actions with state or side effects | Stateful workflow | Transitions, validation, approvals, failure/resume behavior, output contracts |
 
-Load @references/skill-authoring-rules.md to ensure the workflow design follows conventions.
+Use numbered steps only where order matters. Do not invent phases, a thinking framework,
+references, templates, or a trailing warning list to satisfy a scoring rubric. Preserve
+real permission boundaries, HALTs, R1/logging/artifact contracts, and retry limits.
 
 #### Step 5: Plan References and Templates
 
-For each piece of domain knowledge the skill needs:
+Create a reference only for information that changes a decision or operation and can be
+skipped on another real execution path. For each, state the evidence gap that triggers a
+read and when not to read it; reuse current evidence instead of reading it again.
+Delete generic explanations rather than relocating them to make the entry look smaller.
 
-- Plan a reference file in `references/` (focused on one topic, under 100 lines)
-- References are read-only context loaded at point of use
-
-For each structured output the skill produces:
-
-- Plan a template file in `templates/` (with `<placeholder>` syntax)
+Create a template only when a consumer needs a stable output shape or an example resolves
+an otherwise ambiguous format. List its variable fields using the template's syntax.
 
 Load @references/self-containment-rules.md to verify all planned files will be local to the skill directory.
 
@@ -111,14 +110,14 @@ Use @references/plan-template.html as the structural template. Fill in the follo
 
    - Name, description (with trigger words embedded), version
    - Complete frontmatter preview
-3. **Workflow Steps**:
+3. **Rules, Routing, or Workflow**:
 
-   - Each step as a collapsible section
-   - Step number, title, and full description
-   - Any `@references/` loads noted inline
-4. **Reference Files Planned**:
+   - Chosen form and why it fits the task
+   - The complete rules or routing conditions; ordered transitions only where needed
+   - Required approvals, state, failure behavior, and output contracts
+4. **Reference Files Planned** (or explicitly none):
 
-   - Filename, purpose, content summary for each
+   - Filename, purpose, evidence-based load trigger, and paths that skip it
 5. **Template Files Planned** (if any):
 
    - Filename, purpose, placeholder fields
@@ -130,10 +129,9 @@ Use @references/plan-template.html as the structural template. Fill in the follo
    - Whether the skill is **technical/routable** (register) or **interactive/meta**
      (skip) — state the verdict and the one-minute-test reasoning
    - If registering: (a) which `config/skill-bundles.yml` bundle gains the skill and
-     whether it is a **domain** bundle (glob over user-authored source files) or the
-     **self-dev** `<prefix>-skills` bundle — plus the glob/`contains`/`task_contains`
-     used; and (b) which `task-skill-map.json` archetype key(s) gain the
-     `<plugin>:<skill-name>` entry
+     whether it targets domain source or a narrowly scoped authoring operation — plus
+     its glob/`contains`/`task_contains` predicates; and (b) which `task-skill-map.json`
+     archetype key(s) gain the `<plugin>:<skill-name>` entry
    - If skipping: say so explicitly for BOTH paths, so the reviewer knows it was a
      decision
 8. **Validation Checks**:
@@ -155,13 +153,12 @@ Automatically open the HTML file in the browser:
 environment variable `CI` is set, skip the browser launch and instead print the plan
 as a structured Markdown summary to stdout:
 
-```
+```markdown
 ## Skill Plan: <skill-name>
 ### Goal Alignment
 <...>
-### Workflow Steps (summary)
-1. <title>: <short description>
-...
+### Rules, Routing, or Workflow
+<chosen form and its rules, routes, or ordered transitions>
 ### Files to be created
 - SKILL.md
 - references/<file>.md (purpose)
@@ -193,34 +190,21 @@ Only proceed after explicit user approval.
 
 #### Step 9: Create SKILL.md
 
-Load @references/frontmatter-spec.md for field requirements.
-Load @references/skill-authoring-rules.md for structure conventions.
+Load @references/frontmatter-spec.md for field requirements. Reuse the authoring rules
+read during Plan; reopen only if they changed or a requirement is still unclear.
 
-Write the complete `SKILL.md` with:
+Write the approved skill with:
 
-- Valid YAML frontmatter (name, description with trigger words, version)
-- "When to Use" section with clear scope definition
-- "Workflow" section with numbered steps and detailed instructions
-- `@references/` loads at point of use (not front-loaded)
+- Valid YAML frontmatter (`name`, description with activation scope, `version`)
+- Clear inputs, scope boundaries, and completion/output contract
+- The fitting rules, router, or stateful workflow selected in Step 4
+- Reference reads triggered by missing evidence at the point of use, not by a quota
+- Risk controls where they apply, with the consequence they prevent
 
-**Author for skill-judge quality (avoid built-in point deductions):**
-
-- **`allowed-tools` (skill-judge D4):** if any workflow step runs a shell command,
-  declare `allowed-tools` in the frontmatter listing those tools (e.g.
-  `allowed-tools: Read Bash Glob`). A skill that uses `Bash(...)` without
-  `allowed-tools` both prompts the user on every invocation and loses 1–2 D4 points.
-  Skills that run no shell commands omit the field.
-- **`AskUserQuestion` (skill-judge D2):** when a step collects a *choice* from the
-  user, instruct Claude to use the `AskUserQuestion` tool with selectable options
-  rather than a freeform prose question. Prose like "ask the user what X they want"
-  loses 2–3 D2 points and produces inconsistent answers. (Open-ended context the
-  user must type freely — e.g. "what should this skill accomplish?" — stays prose.)
-- **Anti-patterns inline (skill-judge D3, not a trailing NEVER list):** place
-  domain-specific NEVER/WHY guidance at the workflow step it applies to, never in a
-  trailing section (end-of-file content is dropped first under compaction).
-- **Knowledge delta (skill-judge D1):** keep only expert-only knowledge in
-  `SKILL.md`; move basics Claude already knows into `references/` behind an explicit
-  load trigger.
+Declare `allowed-tools` only for tools the skill needs and with appropriate permissions;
+do not broaden grants to improve a score. Use `AskUserQuestion` for known choices and
+approval gates; keep discovery interviews and open-ended context free-form.
+Neither numbered steps nor an explicit NEVER list is required for quality.
 
 Place at: `plugins/<plugin>/skills/<skill-name>/SKILL.md`
 
@@ -229,8 +213,8 @@ Place at: `plugins/<plugin>/skills/<skill-name>/SKILL.md`
 For each planned reference:
 
 - Write the file to `plugins/<plugin>/skills/<skill-name>/references/<filename>.md`
-- Content must be self-contained and under 100 lines
-- Each reference covers one focused topic
+- Keep the content self-contained and focused on the evidence gap named in the plan
+- Do not split files solely to meet a line-count target
 
 #### Step 11: Create Template Files (if any)
 
@@ -280,7 +264,7 @@ Register **only if both answers are YES.**
 **MANDATORY — only if registering:** Load @references/skill-bundles-rules.md for
 the bundle schema, naming convention, and the wide-glob precision-filter gate.
 Load @references/routing-registration.md for the two-path model, the
-domain-vs-self-dev bundle distinction, and the task-map schema. Quick signals:
+domain-vs-authoring distinction, and the task-map schema. Quick signals:
 
 - **Technical (register):** dispatched/invoked by another skill or agent; documents
   library/framework/SDK construction patterns; fixes/verifies/optimizes a concrete
@@ -296,21 +280,17 @@ domain-vs-self-dev bundle distinction, and the task-map schema. Quick signals:
 
 ##### Step 12a: Glob bundle — route on the files the skill's domain actually lives in
 
-The most common mistake is appending the skill to **only** the self-referential
-`<prefix>-skills` bundle (glob `plugins/<plugin>/skills/**/*.md`). That glob fires
-only when someone edits the **makato plugin's own skill files** — never when a coder
-writes a user's application code — so the skill stays effectively unroutable for real
-work. That is exactly why the `makato-core` skills route only during
-self-development. Avoid repeating it.
+Route to the files where the skill supplies needed domain knowledge. Editing a
+plugin's `SKILL.md` is not a request to inject every skill in that plugin.
 
-1. **Decide domain vs self-dev** (see @references/routing-registration.md):
+1. **Choose the real target** (see @references/routing-registration.md):
    - Skill acts on **user-authored source files** (library/framework/SDK pattern,
-     file-format handler, lint/type/security fixer) → you MUST add or extend a
-     **domain bundle** whose glob matches those user files (e.g. `**/*graph*.py`
-     with `contains: ["from langgraph"]`). Add the self-dev `<prefix>-skills` entry
-     too only if editing the plugin's own docs should also surface it.
-   - Skill acts **only on makato's own plugin files** (contributor tooling) → the
-     self-dev `<prefix>-skills` bundle is the correct and only target.
+     file-format handler, lint/type/security fixer) → add or extend a **domain bundle**
+     matching those files, with precision predicates where needed.
+   - Skill supplies useful guidance for **authoring a specific plugin artifact** →
+     an authoring bundle is optional. Target that operation narrowly and select only
+     skills useful there; do not seed a per-plugin list of all technical skills.
+   - Do not add a blanket `<prefix>-skills` bundle just because the plugin exists.
 
 2. **Check for an existing registry** at `plugins/<plugin>/config/skill-bundles.yml`.
 
@@ -320,8 +300,8 @@ self-development. Avoid repeating it.
 
 4. **If no matching bundle exists** — add one. For a domain bundle, write a glob over
    the user-code files plus a `contains:` (and, recommended, `task_contains:` that
-   mirrors the Step 12b archetype triggers). For a self-dev skill, find or add the
-   `<prefix>-skills` bundle (glob `plugins/<plugin>/skills/**/*.md`).
+   mirrors the Step 12b archetype triggers). An optional authoring bundle must target
+   a concrete operation, not every skill document in the plugin.
 
 5. **If the file does NOT exist** — create it from @templates/skill-bundles.yml,
    substituting `<plugin>`, `<prefix>`, and seeding the appropriate bundle. (Do not
@@ -380,7 +360,7 @@ also runs at commit time):
 If you edited `task-skill-map.json` in Step 12b, verify it still parses and that the
 new entry uses the fully-qualified `<plugin>:<skill-id>` form:
 ```bash
-python3 -c "import json,sys; d=json.load(open('plugins/makato-plan/config/task-skill-map.json')); assert any('<skill-name>' in v for v in d.values() if isinstance(v,list)), 'skill not found in any archetype'; print('task-skill-map OK:', len(d)-1, 'archetypes')"
+python3 -c "import json; d=json.load(open('plugins/makato-plan/config/task-skill-map.json')); assert any('<plugin>:<skill-name>' in v for v in d.values() if isinstance(v,list)), 'skill not found in any archetype'; print('task-skill-map OK:', len(d)-1, 'archetypes')"
 ```
 
 If any check fails:
@@ -399,6 +379,10 @@ cp /tmp/makato-skill-plan-<skill-name>.html plugins/<plugin>/skills/<skill-name>
 ```
 
 This preserves the design rationale, workflow decisions, and feedback iterations for future reference when modifying the skill.
+
+This is an archival design record, not a mandatory runtime read. In the generated skill,
+name its load trigger: consult `references/skill-plan.html` only when changing the approved
+design or resolving its provenance; skip it for ordinary execution.
 
 **Post-build validation checklist item — MANDATORY:**
 
@@ -425,20 +409,14 @@ matching files. The agent then reads a Phase-1 interview script mid-task and eit
 stalls waiting for human input or silently ignores the skill and wastes a context token
 budget that is already the scarce resource in autonomous loops.
 
-**NEVER place domain-specific NEVER/WHY guidance in a trailing section**
-(e.g. an "Anti-patterns" appendix in the new SKILL.md the skill creates) because
-Claude's context compaction drops end-of-file content first. A NEVER that only activates
-under compaction is no NEVER at all. Place each anti-pattern inline, at the workflow
-step where the mistake would be made.
-
 **NEVER add a `default` bundle to `skill-bundles.yml`**
 because `makato-build` owns the single suite-wide `default` bundle, and the
 `validate-skill-bundles.sh` pre-commit gate rejects duplicate `default` entries as a
 hard error — the commit fails and the fix requires manually editing the registry.
 
-**NEVER create a wide-glob bundle without a `contains:` precision filter**
+**NEVER create a wide-glob bundle without a `contains:` or `task_contains:` precision filter**
 because `inject-skills` matches every file touched in the task against the glob. A glob
-like `**/*.py` with no `contains:` fires on all Python work in the repo, flooding
+like `**/*.py` with no precision predicate fires on all Python work in the repo, flooding
 unrelated agents with an irrelevant skill. The pre-commit gate rejects it, so the skill
 will never be reachable until the glob is narrowed.
 

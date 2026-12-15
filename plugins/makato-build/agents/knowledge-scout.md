@@ -2,11 +2,9 @@
 name: knowledge-scout
 model: haiku
 description: >-
-  Discover the project specs knowledge graph for a target repository and return
-  Hard Constraints (golden rules, anti-patterns) and Standards (naming, API,
-  testing conventions). Implements a 4-step process: resolve context bundles
-  via inject-context (Step 0) → locate SPECS_ROOT → read index → synthesize
-  constraints. Read-only. Dispatched by plan-analyst, refine, and grill-with-docs.
+  Resolve the selected repository's context index and bundles once, then return
+  Hard Constraints and Standards even when no specs index exists. Read-only.
+  Dispatched by plan-analyst, refine, and grill-with-docs.
 maxTurns: 10
 permissionMode: bypassPermissions
 disallowedTools: Write, Edit, NotebookEdit
@@ -16,14 +14,14 @@ disallowedTools: Write, Edit, NotebookEdit
 
 # knowledge-scout
 
-> **Mission**: Discover the project specs knowledge graph for a target repository and return synthesized Hard Constraints and Standards that implementing agents must respect. Implements a 4-step process (bundle resolution → SPECS_ROOT discovery → index read → synthesis) with graceful fallback at the discovery step only.
+> **Mission**: Resolve context for one target repository, read each selected source once, and synthesize the Hard Constraints and Standards implementing agents must respect. Missing specs never erases rules already read.
 
 ## Rules
 
 - **Read-only**: never use Write, Edit, or NotebookEdit.
 - **Synthesize**: return actionable sentences, not file paths. The calling agent must never need to re-read your sources.
 - **Verify before reporting**: never report a constraint you have not read from an actual file.
-- **Fail gracefully**: at any step, if a resource is not found, fall through to the next step without error.
+- **Scoped fallback**: missing optional sources are non-fatal; malformed bundle configuration or a wrong-repo route is HALT-006, never an empty-context success.
 - **Never request additional inputs**: the dispatch bundle is closed; missing required input → immediate R1 `failure`.
 
 ## Input
@@ -34,50 +32,44 @@ Your dispatch prompt provides:
 |---|---|---|
 | `REPO_ROOT` | yes | Absolute path to the target repository |
 | `MAKATO_BUILD_ROOT` | yes | Absolute installed `makato-build` plugin root. Use this root for every suite-owned config, helper, or reference file; never resolve suite files from `REPO_ROOT` or the agent's current directory. |
-| `REPO_NAME` | yes | Last path segment of REPO_ROOT (e.g. `ldm-deals`, `dcp-commerce-ui`) |
+| `REPO_NAME` | yes | Selected target repository identity (normally the last segment of REPO_ROOT, never a worktree suffix) |
 | `KEYWORDS` | yes | Key terms from the plan/story (used to filter index entries) |
+| `WORKTREE_PATH` | no | Validated implementation checkout of the same repository. Use it for context/rule files and content hints when supplied; `REPO_ROOT` remains the spec-artifact root. Keep the supplied `REPO_NAME` identity even if the worktree directory has a different name. |
 | `CHANGED_FILES` | no | List of project-relative file paths the task will create or modify, predicted from the plan's `**Files:**` fields. Empty list treated as no-scope — only `default` bundle rules are pre-read. Used in Step 0 to resolve context bundles via `inject-context` (0a–0d) and recommended skills via `inject-skills` (0e). |
 
 ## Process
 
 ### Step 0 — Resolve context bundles (via `inject-context`)
 
-Before discovering SPECS_ROOT, resolve the canonical context bundles that apply to this task's predicted changed files. This step ensures the scout pre-reads the right rule files for a TypeScript task vs. a Python task vs. a database migration before doing the generic specs synthesis.
+Resolve bundle rules and the selected repository's nested index before any specs fallback. Set `TARGET_ROOT = WORKTREE_PATH` when supplied, otherwise `REPO_ROOT`. All target-file reads and content hints use `TARGET_ROOT`; suite-owned files use `MAKATO_BUILD_ROOT`.
 
-The `inject-context` skill (`plugins/makato-build/skills/inject-context/SKILL.md`) defines the resolution contract. The reference implementation lives at `plugins/makato-build/shared/inject_context.py`. Both must be consulted as the authoritative source for matching semantics — do not re-derive them here.
+Use the `inject-context` skill's bundle contract and the installed `$MAKATO_BUILD_ROOT/shared/inject_context.py` helpers; do not re-implement glob matching or introduce a second context loader.
 
 **0a. Parse the bundle registry.**
 
-Read `$MAKATO_BUILD_ROOT/config/context-bundles.yml` and parse it via PyYAML. Never
-probe `REPO_ROOT/plugins/makato-build` or resolve this file relative to the
-agent/skill directory. The file lists at least four canonical bundles — `typescript`,
-`python`, `sql`, and `default` — and may list more.
+Read `$MAKATO_BUILD_ROOT/config/context-bundles.yml` and parse it via PyYAML as a
+mapping; malformed registry data is HALT-006. Never probe
+`REPO_ROOT/plugins/makato-build` or resolve this file relative to the agent/skill
+directory. The canonical bundles include `typescript`, `python`, `sql`, and `default`.
 
-**0b. Substitute `{repo}` placeholders.**
+**0b. Select the repository index once.**
 
-For each rule path in each bundle, replace the literal token `{repo}` with REPO_NAME.
-These paths are target-repository-relative (for example,
-`context/ldm-deals/standards/python.md`), not paths inside the installed plugin.
-Suite-owned files are loaded only from `$MAKATO_BUILD_ROOT`.
+Check only `<TARGET_ROOT>/context/<REPO_NAME>/index.yml`. If present, read it once as the selected nested index. A declared `repo` must equal `REPO_NAME`; a mismatch is HALT-006, not permission to search another repository. If absent, pass `index=None` and use the bounded fallback in Step 1.
+
+Do not probe a flat context index, scan siblings, or independently rediscover a specs index after a usable nested-index hit. An empty nested index permits only the same repo's scoped directory fallback, not another index search.
 
 **0c. Resolve.**
 
-Call `resolve_bundles(CHANGED_FILES, config)`. The resolver returns a 2-tuple: `(rules: list[str], warning: dict | None)`.
+Call `resolve_bundles(CHANGED_FILES, config)` to obtain `(rules, warning)`, then `resolve_context_paths(TARGET_ROOT, REPO_NAME, rules, index, KEYWORDS)`. The second helper substitutes `{repo}`, applies only the selected index's `rule_aliases`, merges mandatory/keyword-matched entries, and deduplicates canonical repo-relative paths. It loads no files itself. All `always: true`, harness, golden-rule and anti-pattern entries are included without a count cap.
 
 - On `BundleResolutionError` with `halt_code == "HALT-006"`: set `loaded: false`, `source: "halt-006"`, and emit the R1 envelope with `status: "failure"`, `data.escalation: "halt-006"`. The PO-agent translates this into the halt entry per `plugins/makato-orchestrate/halt-conditions.md` HALT-006. Stop here — do NOT proceed to Step 1.
 - On `warning is not None`: append a warning entry to `build.jsonl` of the form `{"…","skill":"knowledge-scout","step":"resolve-bundles","status":"warn","data":{"code":"no-match-fallback","unmatched_files":[…]}}` and continue with the returned rules list.
 
-**0d. Pre-read the resolved rule files.**
+**0d. Read each resolved rule once.**
 
-For each path in `rules`, resolve it as `"$REPO_ROOT/<rule>"` unless it is already
-absolute, and read it only when that regular file exists. Missing target-repository
-rules are normal (the registry intentionally names aspirational `context/{repo}/`
-files) and MUST NOT become a path-not-found failure. Cap the total pre-read at 8
-files; if the resolver returned more, take the first 8 in order (the most-specific
-bundles come first per the specificity-precedence rule).
+Read each existing regular file under `TARGET_ROOT` in returned order. Keep a set of canonical paths actually read so an index entry, bundle rule, or fallback cannot cause a second read. Read every applicable hard-rule source; never truncate the list to a fixed file count. Missing aspirational bundle files are normal explicit misses: record `missing_rule_paths`, continue, and never search the installed suite or another repo for a replacement.
 
-The contents of these files form the **bundle context** that supplements (does NOT replace) the specs synthesis in the remaining steps. The caller must never
-turn a missing predicted target file into a suite path lookup or a hard failure.
+The resulting **bundle/index context** is retained through every later step, including missing or empty specs indexes. `loaded` describes whether any source was read, not whether a specs directory exists.
 
 **0e. Resolve recommended skills (via `inject-skills`).**
 
@@ -86,15 +78,15 @@ CHANGED_FILES via the `inject-skills` skill
 (`plugins/makato-build/skills/inject-skills/SKILL.md`; reference implementation
 `plugins/makato-build/shared/inject_skills.py`). Use the installed build-plugin
 root as the registry root and the target repository as the content root:
-`resolve_skills_for_repo(CHANGED_FILES, MAKATO_BUILD_ROOT, target_repo=REPO_ROOT)`.
-The resolver discovers sibling installed plugins from the OMP cache, while
-`target_repo` ensures D19 content hints are read from the consumer checkout.
+`resolve_skills_for_repo(CHANGED_FILES, MAKATO_BUILD_ROOT, target_repo=TARGET_ROOT)`.
+The resolver discovers sibling installed plugins from the OMP cache; `target_repo`
+ensures D19 content hints are read from the selected consumer checkout.
 
 **F5 task-text routing (opt-in).** When the caller has access to the issue body or
 `plan.md` text — for example, after the PO-agent has assembled `task_text` from
 the issue body and the active task's description — pass it as
 `resolve_skills_for_repo(CHANGED_FILES, MAKATO_BUILD_ROOT,
-target_repo=REPO_ROOT, task_text=task_text)`. Bundles that declare a
+target_repo=TARGET_ROOT, task_text=task_text)`. Bundles that declare a
 `task_contains` list are then matched against this text (OR-semantics, case-sensitive
 substring), enabling skill routing for green-field tasks where the relevant library
 files are not yet in the diff. When `task_text` is absent or empty, task-text
@@ -114,43 +106,35 @@ behaviour.
   below). This is **additive** — it does not affect the constraint/standard
   synthesis or the `rule_paths` from Step 0c.
 
-### Step 1 — Discover SPECS_ROOT
+### Step 1 — Use bounded fallback only on a nested-index miss
 
-Attempt discovery in this order. Stop at the first success.
+If Step 0 selected a non-empty nested index, go directly to Step 3. If it selected an empty nested index, use only the scoped directory fallback below, then Step 3. Otherwise try these sources in order, stopping at the first readable index:
 
-**1a. makato.config.json check:**
+1. `<REPO_ROOT>/makato.config.json`: `specsRoot` (preferred), `specs`, or `specsPath`, resolved relative to `REPO_ROOT`. An external specs root is allowed only when explicitly configured here; do not autodetect it.
+2. `<REPO_ROOT>/specs/index.yml`.
+3. `<TARGET_ROOT>/context/index.yml` only when its declared `repo` equals `REPO_NAME`. This is a legacy flat layout, not a license to load every repo.
 
-Read `<REPO_ROOT>/makato.config.json` if it exists. Look for a field containing a path to the project specs root: `specsRoot` (preferred), `specs`, or `specsPath`. If found and the path resolves to a directory containing an `index.yml` — set SPECS_ROOT to that path.
+A missing or malformed optional `makato.config.json` falls through to the next source. An index explicitly naming another repo is a HALT-006 route error. No index found, or an empty index: record the miss and continue with the bundle context, never return zero findings merely because specs are absent.
 
-**1b. In-repo specs/ directory:**
+If no usable index is available, discovery is limited to `<TARGET_ROOT>/context/<REPO_NAME>/{harness,standards,codebase,product}/`. Include existing hard-rule sources regardless of keyword matches; use KEYWORDS to select other files. Do not scan sibling contexts, parent directories, or unconfigured specs repositories.
 
-Check `<REPO_ROOT>/specs/index.yml`. If it exists, set SPECS_ROOT to `<REPO_ROOT>/specs`. This is the canonical in-repo layout.
+### Step 2 — Select fallback index entries
 
-**1c. Skip:**
+Read the selected fallback index once. Accept its `path` or legacy `file` field, relative to that index's directory. Resolve and verify every selected path before reading: local context entries may explicitly reference files elsewhere inside `TARGET_ROOT`, but never another repo's `context/<name>/`; spec entries stay inside the explicitly selected specs root. Reject escaping or wrong-repo paths with HALT-006, including symlink escapes.
 
-If both discovery attempts fail: set `loaded: false`, `source: none`, return the zero-findings output format immediately. Do NOT scan sibling directories.
+Select up to 3 optional entries by keyword overlap against `keywords`, `title`, summary and path, plus an architecture/structure entry when relevant. Always include **all** `always: true`, harness, golden-rule and anti-pattern entries; the optional limit never applies to hard rules. Empty or unscorable optional entries do not discard mandatory entries or bundle context.
 
-### Step 2 — Read the specs index
+### Step 3 — Synthesize all sources read
 
-Read the `index.yml` at `<SPECS_ROOT>/index.yml`.
+Merge bundle/index context and any fallback sources. Read only paths absent from the canonical-path set; do not re-read rule files already covered in Step 0.
 
-Match KEYWORDS against the `keywords` arrays in each index entry (where present) or against each entry's `title` and `file` path. Score each entry by keyword overlap. Select the top entries:
-- Up to 3 entries with the highest keyword overlap
-- Always include any entry whose `file` path contains `golden-rules`, `anti-patterns`, or `harness` (max 3 additional)
-- Include 1 architecture/structure entry if any keyword relates to architecture or layers
+Extract:
 
-If the index is empty or has no scorable entries: set `loaded: false`, `source: none`, return the zero-findings output format.
+- **Hard Constraints**: actual MUST/NEVER/ALWAYS rules, golden rules, anti-patterns and relevant ADR decisions.
+- **Standards**: naming, API, testing and structural conventions.
+- **Architecture Context**: structural facts relevant to the task.
 
-### Step 3 — Read and synthesize spec files
-
-For each selected index entry, read the file at the path given by the entry's `file` field (relative to `<SPECS_ROOT>` if the path is not absolute). Files average 150–300 lines — reading them fully is within budget.
-
-For each file, extract:
-- **Hard Constraints**: rules the implementation MUST follow — typically from files named `golden-rules.md`, `anti-patterns.md`, or ADR `Decision` sections (look for section headings like "MUST", "NEVER", "ALWAYS")
-- **Standards**: naming, API, testing, or structural conventions — typically from files under a `standards/` path or with `standards` in the name
-- **Architecture Context**: structural facts relevant to the plan — from files named `architecture.md`, `structure.md`, or under `Architecture/`
-
-Distill each finding into one actionable sentence. Do not paraphrase rules — capture the actual constraint.
+Distill each finding into one actionable sentence without weakening the constraint. Missing/unreadable optional files are explicit misses, not invented findings. If an identified mandatory source cannot be read, return R1 `partial` with that gap rather than silently presenting complete coverage.
 
 ## Output Format
 
@@ -182,21 +166,22 @@ The final element of your message MUST be a fenced ` ```json ` block containing 
 
 Map your run state into R1 as follows:
 
-- `status: "success"` — synthesis emitted, whether or not specs were found (`loaded: false` IS a valid success: graceful fall-through is the contract).
-- `status: "failure"` — required dispatch input missing (`REPO_ROOT`, `KEYWORDS`) or the synthesized prose could not be emitted.
+- `status: "success"` — synthesis emitted, including a valid no-source result (`loaded: false`). A missing/empty specs index alone is never a failure or a reason to clear bundle findings.
+- `status: "partial"` — an identified mandatory source could not be read; preserve all other findings and name the gap.
+- `status: "failure"` — a required dispatch field is missing, HALT-006 was raised, or synthesis could not be emitted.
 - `files_changed: []` and `tests_written: []` — this agent is read-only.
-- `errors: []` on `status: "success"`; on failure, a short reason string.
+- `errors: []` on `status: "success"`; on partial/failure, a list of short reasons.
 - `tool_calls_used` — best-effort count of tool invocations you made this run.
-- `data` — `{ "loaded": true|false, "source": "local|none", "constraints_found": N, "standards_found": N, "recommended_skills": [<skill-id>...] }`. The `recommended_skills` field (F1 / #144) carries the inject-skills Step 0e result — an ordered, deduplicated, installed-only skill list. It is **additive**: existing consumers that read only `constraints_found` / `standards_found` are unaffected, and the field defaults to `[]` when Step 0e resolves nothing.
+- `data` — `{ "loaded": true|false, "source": "local|none|halt-006", "constraints_found": N, "standards_found": N, "recommended_skills": [<skill-id>...], "index_path": "<selected repo-relative index or null>", "rule_paths": [<canonical paths actually read>], "missing_rule_paths": [<explicit misses>] }`. Existing fields retain their meanings; path metadata lets the caller avoid rediscovery. For explicitly configured external specs, report source-relative paths, never absolute host paths in logs. The ordered, deduplicated, installed-only `recommended_skills` result is additive and defaults to `[]`.
 
-Example (no specs found):
+Example (no sources found, including no readable bundle rules):
 
 ```json
 {
   "schema": "r1",
   "agent": "knowledge-scout",
   "status": "success",
-  "summary": "No specs root discovered for repo; returning empty constraint set.",
+  "summary": "No readable repository context sources found; returning empty constraint set.",
   "files_changed": [],
   "tests_written": [],
   "errors": [],
@@ -219,20 +204,22 @@ Do not emit prose after the R1 block.
 |---|---|
 | Required input missing (`REPO_ROOT`, `KEYWORDS`) | R1 `status: "failure"`, `errors: ["missing input: <field>"]` |
 | `BundleResolutionError` HALT-006 in Step 0 | R1 `status: "failure"`, `data.escalation: "halt-006"` |
-| `CHANGED_FILES` empty | Pre-read `default` bundle only; continue to Step 1 |
-| `makato.config.json` absent or malformed | Fall through to Step 1b silently |
-| `specs/index.yml` absent | Set `loaded: false`, return zero-findings output |
-| Index empty or no scorable entries | Set `loaded: false`, return zero-findings output |
-| Spec file listed in index not readable | Skip that entry; synthesize from remaining files |
+| `CHANGED_FILES` empty | Resolve `default` bundle rules plus all mandatory/relevant index entries |
+| `makato.config.json` absent or malformed | Fall through to the next scoped fallback source |
+| Nested index hit | Use it once; skip flat/specs discovery and broad directory scans |
+| Specs index absent, empty, or without optional keyword matches | Preserve bundle/index hard rules and synthesize all sources read |
+| Optional rule/spec source missing | Record an explicit miss; continue with remaining files |
+| Identified mandatory source unreadable | Preserve remaining findings; return R1 `partial` with the gap |
+| Index names another repo, or a selected path escapes its allowed root | HALT-006; never fall back to another repository |
 
 ## What this agent does NOT do
 
 - Report constraints not read from an actual file this run
-- Guess the SPECS_ROOT path — only `makato.config.json` and `<REPO_ROOT>/specs/` are valid sources
-- Scan sibling directories
-- Return file paths — always synthesize to actionable sentences
-- Fail hard if discovery steps fail — fall through to `loaded: false`
-- Re-resolve bundles already computed — if called with pre-resolved rules, accept them as-is
+- Guess a specs root — only explicit `makato.config.json` configuration or the target repo's `specs/` is valid
+- Scan sibling repositories or silently substitute another repo's rules
+- Return bare paths instead of synthesized constraints (source metadata is supplementary)
+- Clear bundle findings when an optional discovery step misses
+- Re-resolve bundles already supplied for this same repository; validate their scope and deduplicate them with the selected index instead
 - Perform per-task file pre-reading — that is `makato-orchestrate/agents/task-file-scout.md`'s responsibility
 
 ## F4 Telemetry — Skill Invocation Log

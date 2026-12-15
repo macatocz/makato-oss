@@ -161,13 +161,6 @@ See `config/general.yml` for inline comments on every property, and `schemas/gen
 
 **Note:** Skill role and effort policy lives in the workflow-schema `skill_execution` section. Concrete models remain runtime configuration; helper-agent model routing is independent.
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- Agent versions: bumped in agent frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## Skill Routing — recommended_skills[] emission (agent-skill-routing #146)
 
 `decompose` emits an optional `recommended_skills[]` array per sub-task in `stories.json`
@@ -191,5 +184,3 @@ from F1 aggregate data is out of scope (see #146).
 - [ ] Serves the plugin goal: shapes features into functionally-clear stories
 - [ ] Skills are self-contained
 - [ ] README Workflow section updated (new/changed skills must be documented with their step, input, and output)
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-plan): description`

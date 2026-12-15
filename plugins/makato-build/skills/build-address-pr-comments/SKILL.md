@@ -6,10 +6,10 @@ description: >-
   CONSIDER / OUT-OF-SCOPE, presents classification for approval, implements fixes grouped by file,
   commits and pushes, replies to each resolved comment. Structural feedback escalates to refine.
   Headless-safe under --autonomous (MUST-FIX auto-apply, SHOULD-FIX scope-guarded, STRUCTURAL
-  HALT-003, OUT-OF-SCOPE carry-over issue). Review-feedback promotion — codifies recurring MUST-FIX
-  categories as permanent pre-commit checks (Step 5a + Step 6a). Interactive by default. Use after
-  create-pr when review comments arrive.
-version: "1.8.0"
+  HALT-003, OUT-OF-SCOPE carry-over issue). Review-feedback learning requires a reusable cause
+  and a demonstrated detector; a category count alone never justifies a new pre-commit rule.
+  Interactive by default. Use after create-pr when review comments arrive.
+version: "1.9.0"
 argument-hint: "[work-item-key] [--autonomous]"
 allowed-tools: ["Bash", "Read", "Edit", "Write"]
 ---
@@ -358,45 +358,23 @@ This step is **autonomous-only**. Interactive STRUCTURAL handling stays in Step 
 
 ---
 
-### Step 5b — Write category lesson (review-feedback promotion)
+### Step 5b — Identify reusable learning candidates
 
-**Applies to every resolved MUST-FIX comment (non-STRUCTURAL).**
+Review each non-STRUCTURAL MUST-FIX for a reusable cause, not a lesson quota. Its subtype/category
+may describe the report; it is neither the cause nor a detector. Several comments sharing one
+cause form one candidate, and unrelated defects in the same category stay separate.
 
-Named constants:
+A candidate must name:
 
-- `RECURRENCE_THRESHOLD = 2` — minimum prior occurrences before proposing a harness rule
+- The concrete failure mechanism and the condition under which it can recur.
+- The preventive action, bounded to the relevant language/component/trust boundary.
+- A real detector: an existing rule or a focused behavioral test/command that detects this
+  mechanism, with its exact scope and known limits.
+- Source evidence: comment IDs and the repair/verification evidence, populated in Step 6a
+  after implementation. Do not persist a "resolved" lesson before the repair is verified.
 
-Category enum (from `comment-classification-guide.md` MUST-FIX sub-types):
-
-| Category key       | MUST-FIX sub-type         |
-| ------------------ | ------------------------- |
-| `correctness`      | Correctness bug           |
-| `security`         | Security issue            |
-| `broken-contract`  | Broken contract           |
-| `ci-failure`       | CI / build failure        |
-| `scanner-finding`  | Security scanner finding  |
-| `reviewer-blocked` | Reviewer-explicit blocker |
-
-For each resolved MUST-FIX comment (derived from Step 4 classification):
-
-1. Derive `CATEGORY` from the sub-type enum above.
-2. Write a generalizable procedural lesson record:
-
-   ```bash
-   "$MAKATO_BUILD_ROOT/shared/write-lessons.sh" \
-     "$KEY" "procedural" "generalizable" \
-     "MUST-FIX resolved: $CATEGORY in PR review" \
-     "must-fix,category:$CATEGORY"
-   ```
-
-3. On exit-code 0: log to `build.jsonl`:
-   `{"step":"step-5b","status":"ok","data":{"category":"$CATEGORY"}}`.
-4. On any failure: log
-   `{"step":"step-5b","status":"warn","data":{"category":"$CATEGORY","error":"write-lessons failed"}}`
-   and continue — never HALT.
-
-This step runs in both interactive and autonomous mode without a gate bypass (the write is
-unconditional).
+If there is no reusable cause or credible detector, record `no_new_lessons` with that reason.
+Do not invent a lesson, generic category sentence, placeholder rule, or scanner mapping.
 
 ---
 
@@ -472,99 +450,69 @@ Log each fix:
 
 ---
 
-### Step 6a — Recurrence check and harness promotion
+### Step 6a — Verify learning and propose a detector
 
-Runs once per PR run after all fixes are implemented (Step 6), before review and verify gates (Step
-7). De-duplicates by category within the run; it does not commit or push source fixes.
+After fixes, evaluate each cause candidate once. A lesson qualifies only with actual evidence
+that its detector rejects the defective case and accepts the corrected/valid case. Use the
+repair's targeted regression evidence when it already proves both; do not repeat an unchanged
+check. For a configuration/rule proposal, exercise that exact rule against a minimal defective
+fixture and a valid control. Record command/rule identity, inputs, scope, and observed outcomes.
+An untested detector is not a permanent-check proposal; log why it remains unproven.
 
-```bash
-RECURRENCE_THRESHOLD=2
-LESSON_REPO="$(git remote get-url origin | sed 's/\.git$//')"
-```
-
-For each unique resolved MUST-FIX category in this run:
-
-**1. Query prior occurrences:**
+Persist only qualified, evidence-backed learning through the existing writer:
 
 ```bash
-PRIOR=0
-if [ -f "$REPO_ROOT/.makato/memory/procedural.jsonl" ]; then
-  PRIOR=$(jq -c --arg repo "$LESSON_REPO" --arg cat "category:$CATEGORY" \
-    'select(.repo == $repo and (.tags // [] | contains([$cat])))' \
-    "$REPO_ROOT/.makato/memory/procedural.jsonl" 2>/dev/null | wc -l)
-else
-  "$MAKATO_BUILD_ROOT/shared/build-log.sh" "$KEY" \
-    "{\"step\":\"step-6a\",\"status\":\"warn\",\"data\":{\"msg\":\"procedural.jsonl absent — PRIOR=0\",\"category\":\"$CATEGORY\"}}"
-fi
+"$MAKATO_BUILD_ROOT/shared/write-lessons.sh" \
+  "$KEY" "procedural" "generalizable" \
+  "$LESSON_WITH_CAUSE_PREVENTION_DETECTOR_AND_EVIDENCE" \
+  "must-fix,cause:$CAUSE_ID,detector:$DETECTOR_ID" --issue "$ISSUE_NUMBER"
 ```
 
-**2. Recurrence gate:**
+Omit `--issue` only for an unambiguous ad-hoc spec with no issue number. Keep public-safe
+citations, not private log contents. Record each cause once, not once per comment. On writer
+failure retain its source evidence, log `step-5b:warn`, and report the persistence failure;
+never count it as a successful lesson or a successful empty learning review. On success log
+`step-5b:ok` with cause/detector and source comment IDs. No qualified lesson means an explicit
+`learning-review:ok` with `no_new_lessons`, not a fabricated category record.
 
-If `PRIOR < RECURRENCE_THRESHOLD`: log
-`{"step":"step-6a","status":"ok","data":{"category":"$CATEGORY","prior":$PRIOR,"promoted":false}}`
-and skip to next category.
+**Harness proposal eligibility:**
 
-**3. Dedup check:**
+1. Inspect the repository's existing checks/configuration for this exact mechanism. If an
+   existing detector already covers it, reuse it and log that disposition; do not add a duplicate
+   hook just because review found a defect.
+2. Propose only a demonstrated, uncovered detector with a bounded scope, viable project
+   command/tool version, counterexample, valid control, and documented limits. A reusable cause
+   may qualify on its first proven occurrence; repeated category labels never qualify by count.
+   Do not default correctness to Ruff, contracts to Pyright, or reviewer objections to
+   markdownlint. Never disable a scanner, weaken a threshold, add a suppression, or alter
+   protection rules to make the detector pass.
+3. Deduplicate against open `type:harness` issues in `"$REPO"` using the cause and detector
+   identity, not category. If the lookup fails, log `step-6a:warn` and skip creation rather than
+   treating the failure as zero matches.
+4. Interactive mode presents the actual proposed detector and asks before issue creation.
+   Autonomous mode may auto-propose only eligible detectors. Creation authorizes an issue,
+   not installation of hooks or writes outside the approved task scope. Use `gh issue create
+   --repo "$REPO" --label "type:harness,makato"` with title
+   `pre-commit promotion: <CAUSE_ID> — <DETECTOR_ID>`. Its body carries the causal explanation,
+   source comments, exact candidate command/configuration, failing/passing evidence, scope,
+   and limits; never a placeholder stanza.
+5. On creation failure log `step-6a:warn` with
+   `HARNESS_ISSUE_FAILED: <CAUSE_ID>` and continue without claiming an issue or posting a reply.
+   On success record `HARNESS_URL`, then use the existing
+   `REVIEW-FEEDBACK PROMOTION (harness issue opened)` reply template at Step 9 with the actual
+   detector as `<proposed-rule>`. Do not send an "applied" fix reply before the verified push.
+6. Log each decision (`covered`, `unproven`, `not-reusable`, `duplicate`, `proposed`, or failed)
+   with cause/detector, source IDs, and evidence references. A successful autonomous proposal
+   additionally logs the existing bypass gate:
 
-```bash
-EXISTING=$(gh issue list --repo "$REPO" \
-  --label "type:harness" --state open \
-  --search "pre-commit promotion: $CATEGORY" \
-  --json number --jq length 2>/dev/null || echo 0)
-```
+   ```bash
+   "$MAKATO_BUILD_ROOT/shared/log-bypass.sh" build-address-pr-comments "$KEY" recurring-pattern-check \
+     open-harness-issue "$TRIGGER" \
+     "{\"cause\":\"$CAUSE_ID\",\"detector\":\"$DETECTOR_ID\",\"harness_url\":\"$HARNESS_URL\"}"
+   ```
 
-If `EXISTING > 0`: log
-`{"step":"step-6a","status":"warn","data":{"category":"$CATEGORY","skipped_dedup":true}}` and skip
-to next category.
-
-**4. Stanza lookup (static table):**
-
-| Category           | Candidate stanza                                     |
-| ------------------ | ---------------------------------------------------- |
-| `correctness`      | `ruff` hook (ruff-pre-commit, `ruff check`)          |
-| `security`         | `bandit` hook (PyCQA/bandit, `-r .`)                 |
-| `broken-contract`  | `pyright` hook (RobertCraigie/pyright-pre-commit)    |
-| `ci-failure`       | `pytest` hook (local, `pytest --tb=short`)           |
-| `scanner-finding`  | `gitleaks` hook (gitleaks, `protect`)                |
-| `reviewer-blocked` | `markdownlint` hook (igorshubovych/markdownlint-cli) |
-
-If category not in table: use placeholder stanza `# TODO: add pre-commit rule for <CATEGORY>`.
-
-**5. Open harness issue:**
-
-```bash
-HARNESS_URL="$(gh issue create \
-  --repo "$REPO" \
-  --title "pre-commit promotion: $CATEGORY" \
-  --label "type:harness,makato" \
-  --body "## Review-feedback promotion
-
-**Category**: $CATEGORY
-**Prior occurrences**: $PRIOR
-
-This category has appeared in >=$RECURRENCE_THRESHOLD PR reviews. Candidate pre-commit stanza:
-
-\`\`\`yaml
-$STANZA
-\`\`\`" 2>/dev/null)"
-```
-
-On failure: log
-`{"step":"step-6a","status":"warn","data":{"halt_token":"HARNESS_ISSUE_FAILED: $CATEGORY"}}` and
-continue (soft-warn — does NOT block). Do NOT post a reply. On success: record `HARNESS_URL`.
-
-**6. Post reply** on the triggering MUST-FIX comment thread using the
-`## REVIEW-FEEDBACK PROMOTION (harness issue opened)` template section (see
-`@../../templates/pr-comment-replies.md`), substituting `<harness-issue>` = `$HARNESS_URL` and
-`<proposed-rule>` = `$CATEGORY`.
-
-**7. Log bypass (autonomous mode only):**
-
-```bash
-"$MAKATO_BUILD_ROOT/shared/log-bypass.sh" build-address-pr-comments "$KEY" recurring-pattern-check \
-  open-harness-issue "$TRIGGER" \
-  "{\"category\":\"$CATEGORY\",\"prior\":$PRIOR,\"harness_url\":\"$HARNESS_URL\"}"
-```
+This learning path never replaces SENSOR-BOT routing or the mandatory review, verification,
+push, reply, and current-head CI gates below. Keep all existing scope/permission boundaries.
 
 ---
 
@@ -745,10 +693,10 @@ that all skills in the build pipeline produce consistent, reviewable comment lan
 prose forks the message surface, making automated reply-detection (e.g. checking whether a comment
 was already handled) fragile and creating a maintenance split when phrasing is updated.
 
-**NEVER skip the Step 5b lesson write on a resolved MUST-FIX.** WHY: `write-lessons.sh` feeds the
-recurrence counter that Step 6a reads from `procedural.jsonl`. Skipping even one write depresses the
-count, preventing `RECURRENCE_THRESHOLD=2` from firing and silently deferring harness promotion. The
-write is unconditional — a best-effort call that logs warn on failure and never blocks.
+**NEVER manufacture a category lesson or map a category to a scanner.** WHY: a defect category
+does not identify the recurring mechanism or prove a tool can catch it. Store the reusable cause,
+preventive action, and demonstrated detector once; record an explicit reason when none qualifies.
+Learning and harness-issue failures remain visible in the audit, never silently reported as success.
 
 **NEVER re-read `AUTONOMOUS-MODE.md` mid-workflow after Step 1a.** WHY: loading it again mid-step
 wastes context window and, in a long session, can surface a stale cached version if the file changed
@@ -761,12 +709,12 @@ between loads. Load once at Step 1a; treat it as session-global.
 | Tier                      | Step where policy fires        | Key constraint                                                                  |
 | ------------------------- | ------------------------------ | ------------------------------------------------------------------------------- |
 | SENSOR-BOT                | Step 5 → sensor-fixer dispatch | Parse failure falls through to MUST-FIX                                         |
-| MUST-FIX (non-STRUCTURAL) | Step 6                         | Auto-apply; Step 5b lesson always written                                       |
+| MUST-FIX (non-STRUCTURAL) | Step 6                         | Auto-apply; evaluate evidence-backed learning, never require a lesson quota |
 | SHOULD-FIX                | Step 6                         | Scope guard: defer if any touched file is outside `plan.md Files[]`             |
 | CONSIDER                  | Step 5                         | Skip; deferred reply posted                                                     |
 | OUT-OF-SCOPE              | Step 6                         | Carry-over issue opened via `gh issue create`; HALT-005 if that fails           |
 | STRUCTURAL                | Step 5a                        | HALT-003: post-reply → label → log → HALT (order mandatory)                     |
-| Promotion                 | Steps 5b + 6a                  | `write-lessons.sh` → `procedural.jsonl` recurrence check → `type:harness` issue |
+| Promotion                 | Steps 5b + 6a                  | Reusable cause + demonstrated uncovered detector → deduplicated `type:harness` proposal; no automatic hook installation |
 
 ### Return Format (R1, when called as a sub-skill)
 
@@ -818,5 +766,5 @@ Skill-specific cross-references the registry's prose cannot carry: `STRUCTURAL_B
 paired with `data.halt_code: "HALT-003"` — the PO-agent reads the numeric HALT and routes per
 `plugins/makato-orchestrate/halt-conditions.md`; the string token is forensic context.
 `PUSH_REJECTED`, `CARRY_OVER_FAILED`, and `RENDER_FAILED` all surface as `HALT-005` at the PO-agent
-boundary. `HARNESS_ISSUE_FAILED: <category>` is logged as a warn from Step 6a but does not surface
+boundary. `HARNESS_ISSUE_FAILED: <cause>` is logged as a warn from Step 6a but does not surface
 as HALT-005 (soft-warn, non-blocking).

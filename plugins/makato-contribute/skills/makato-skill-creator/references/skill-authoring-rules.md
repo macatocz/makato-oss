@@ -4,7 +4,7 @@
 
 Every skill lives in its own directory under `skills/`:
 
-```
+```text
 skills/<skill-name>/
 ├── SKILL.md              # Main skill definition (required)
 ├── references/           # Read-only context files (optional)
@@ -13,26 +13,29 @@ skills/<skill-name>/
 
 ## SKILL.md Structure
 
-1. **YAML frontmatter** (required fields: name, description, version)
-2. **"When to Use" section** — clear scope: when to invoke, when NOT to invoke
-3. **"Workflow" section** — numbered steps, each concrete and actionable
-4. **Reference loads** — `@references/filename.md` at point of use within workflow steps
+1. **YAML frontmatter** — `name`, description with activation scope, `version`
+2. **Scope and contract** — inputs, boundaries, and the result a consumer needs
+3. **Fitting form** — concise rules, a router, or an ordered/stateful workflow
+4. **Point-of-use evidence** — references only when the chosen operation needs them
 
-## Key Rules
+## Choose the Smallest Complete Form
 
-- References loaded at point of use, not front-loaded at the top
-- Each step must be actionable ("Generate X", "Ask the user Y", "Validate Z")
-- When a step collects a **choice** from the user, direct Claude to use the
-  `AskUserQuestion` tool with selectable options — not a freeform prose question
-  ("ask the user what X they want"). Freeform choice-gathering produces inconsistent
-  answers and is penalised by skill-judge (D2). Open-ended context the user must
-  type freely stays prose.
-- If any step runs a shell command, declare `allowed-tools` in the frontmatter
-  (e.g. `allowed-tools: Read Bash Glob`) — otherwise the user is prompted on every
-  invocation and skill-judge deducts D4 points. Omit the field for shell-free skills.
-- Avoid vague steps ("Handle errors", "Process input")
-- Include validation points within the workflow
-- Keep skills focused: one transformation per skill
+- **Rules:** use for a bounded transformation or judgment. No invented numbered flow.
+- **Router:** select an operation before loading its guidance or prerequisites.
+- **Stateful workflow:** retain transitions, approvals, HALTs, permission boundaries,
+  failure/resume behavior, retry limits, logs, R1, and artifact schemas where applicable.
+- A concise utility and a stateful workflow can earn the same quality score. Neither
+  benefits from unrelated phases, a philosophy section, or references it never needs.
+
+## References, Templates, and User Input
+
+- Add a reference only when it supplies missing evidence for a real operation. Name the
+  load condition and the paths that skip it; reuse unchanged evidence across steps.
+- Delete familiar basics rather than moving them to a reference for rubric credit.
+- Add a template only for a consumed output shape or an otherwise ambiguous format.
+- Use `AskUserQuestion` for known choices and approval gates. Keep exploratory questions
+  free-form; never ask again for an answer already established by current evidence.
+- Declare only the necessary tool permissions; an `allowed-tools` grant is not a badge.
 
 ## Versioning
 
@@ -44,13 +47,12 @@ skills/<skill-name>/
 
 ## Constraint Placement
 
-- Place constraints inline at the workflow step where they apply
-- Write constraints as positive instructions ("Use X", "Reject Y if Z") within the step text
-- Scope-boundary constraints ("this skill does not do X") belong in "When NOT to Use"
-- Do NOT accumulate a "NEVER" section at end of file — end-of-file content is at highest risk of being dropped during context compaction (only first 5,000 tokens are kept)
-- Do NOT include "Composes With" sections — upstream/downstream relationships are expressed through artifact-loading steps and handoff steps
-- Do NOT include pipeline diagrams — static metadata that does not instruct behavior
-- If a constraint applies to multiple steps, place it at the earliest step and reference briefly in later steps if critical
+- Place controls at the decision or operation they constrain, with the failure they prevent.
+- A compact rule can carry its rationale inline; no heading named "Anti-patterns" is required.
+- Preserve safety and machine contracts even when simplifying the surrounding prose.
+- State scope boundaries near activation; do not repeat them in a closing checklist.
+- Include upstream/downstream context only when it changes artifact loading or handoff.
+- Do not impose a file length, step count, or fixed section inventory as a quality target.
 
 ## Testing
 

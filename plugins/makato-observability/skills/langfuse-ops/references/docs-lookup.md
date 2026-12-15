@@ -1,18 +1,22 @@
 # Docs lookup — fetching Langfuse documentation
 
-Use these three methods in order. Prefer (2a) to get the index first, (2b) to read a page, and (2c) to search when the exact path is unknown.
+Public documentation needs no Langfuse credentials, instance selection, or connectivity probe. For SDK questions, identify the installed/locked version from the consumer repository first; do not query the latest package release unless the user requested latest or an upgrade target.
+
+Use adequate version-matched source/types/docs already supplied for an unchanged API. Fetch requested docs or missing evidence for new, changed, or uncertain behavior. Record the version, symbol, and source used; current docs alone do not prove compatibility with an older pin.
+
+If the page URL is already known, fetch it directly with Method 2b. Otherwise discover it with 2a, then use 2c only if the index misses it.
 
 ## Method 2a — llms.txt index
 
 The canonical machine-readable index of all Langfuse documentation is at:
 
-```
+```text
 https://langfuse.com/llms.txt
 ```
 
-Fetch it first to discover available pages and their paths before reading any individual page:
+Fetch the index when the relevant page path is unknown:
 
-```
+```text
 WebFetch https://langfuse.com/llms.txt
 ```
 
@@ -22,7 +26,7 @@ The index lists slugs and titles. Use it to identify the correct page path befor
 
 Append `.md` to any Langfuse documentation path to retrieve it as clean markdown:
 
-```
+```text
 WebFetch https://langfuse.com/docs/<path>.md
 ```
 
@@ -40,13 +44,13 @@ Prefer `WebFetch` over `curl` — it handles redirects and encoding automaticall
 
 When the exact page path is unknown after consulting llms.txt, use the Langfuse search API:
 
-```
+```text
 WebFetch https://langfuse.com/api/search-docs?query=<url-encoded-terms>
 ```
 
 Example for searching SDK tracing configuration:
 
-```
+```text
 WebFetch https://langfuse.com/api/search-docs?query=sdk+tracing+configuration
 ```
 
@@ -54,10 +58,10 @@ Returns a JSON array of matching pages with titles and paths. Pick the most rele
 
 ## Preferred order
 
-1. Fetch `llms.txt` to get the page index.
-2. Identify the page path from the index.
-3. Fetch the page via the `.md` suffix.
-4. If the page is not in the index, fall back to the search API (2c), then fetch (2b).
+1. Use a known, relevant URL directly; otherwise fetch `llms.txt` to find the page.
+2. Fetch the page via the `.md` suffix (or markdown header).
+3. If the page is not in the index, use the search API (2c), then fetch (2b).
+4. Check the guidance against the target SDK version; use versioned source/docs when current docs differ. Do not silently upgrade the consumer to match the page.
 
 ## NEVER implement from changelog posts
 

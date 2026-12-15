@@ -8,7 +8,7 @@ Do NOT Load for production persistence setup — that is covered by `langgraph-p
 
 ## Core challenge: feedback() contains a human interaction
 
-The `feedback()` node in the main example uses `input()` — a blocking stdin call. Tests must replace this with a deterministic stub that returns pre-scripted approval/rejection sequences.
+The `feedback()` node in the runnable `graph-boilerplate.md` example uses `input()` — a blocking stdin call. Tests must replace this with a deterministic stub that returns pre-scripted approval/rejection sequences.
 
 **NEVER use `input()` in production or in tests.** See Anti-patterns in the main SKILL.md. For production, load `langgraph-human-in-the-loop` (interrupt/resume pattern). For tests, use the stub below.
 

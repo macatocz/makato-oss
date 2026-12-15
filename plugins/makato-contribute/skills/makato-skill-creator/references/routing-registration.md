@@ -12,16 +12,13 @@ The paths are independent; a skill can match on either.
 Register both so the skill surfaces whether the coder edits existing code OR the
 decomposer classifies a from-scratch task. Registering only one leaves a gap.
 
-## Glob bundle — domain vs self-dev (the common mistake)
+## Glob Bundle — Domain or Targeted Authoring
 
-A plugin's registry usually has a self-referential `<prefix>-skills` bundle whose
-glob is `plugins/<plugin>/skills/**/*.md`. That glob fires **only when someone edits
-the makato plugin's own skill files** — never when a coder writes a user's
-application code. Appending your new skill to *only* that bundle means it is
-effectively unroutable for real work.
+A domain skill must match the source files a user writes when that domain is in play.
+A plugin's own `SKILL.md` files are not a substitute. Do not generate blanket
+`<prefix>-skills` bundles or append every technical skill to prompt-authoring matches.
 
-For a domain skill you MUST also add (or extend) a **domain bundle** whose glob
-matches the files a user actually writes when the skill's domain is in play:
+Add or extend a domain bundle:
 
 ```yaml
   - name: <prefix>-<domain>          # e.g. langgraph, database-orm, fastapi
@@ -38,12 +35,12 @@ matches the files a user actually writes when the skill's domain is in play:
 
 Decision:
 
-- **Skill acts on user-authored source files** (a library/framework/SDK pattern,
-  a file-format handler, a lint/type/security fixer) → add/extend a **domain
-  bundle** with a glob over those files. Add the self-dev `<prefix>-skills` entry
-  only if editing the plugin's own skill docs should also surface it.
-- **Skill acts only on makato's own plugin files** (contributor tooling) →
-  the self-dev `<prefix>-skills` bundle is the correct and only target.
+- **User-authored source files** (library/framework/SDK patterns, file formats,
+  lint/type/security fixes) → route to those domain files with useful precision filters.
+- **A specific plugin-authoring operation** → optionally route only the guidance needed
+  for that artifact, using a targeted authoring bundle. No per-plugin bundle is required.
+- A narrow glob passes a mechanical precision gate; it does not justify unrelated
+  skills or automatic fan-out across a plugin.
 
 If a matching domain bundle already exists (e.g. `langgraph`, `database-orm`,
 `fastapi`), append `<skill-name>` to its `skills:` list rather than creating a new

@@ -3,6 +3,8 @@
 Reference action: [langfuse/experiment-action](https://github.com/langfuse/experiment-action)
 Full guide: https://langfuse.com/docs/evaluation/experiments/experiments-ci-cd
 
+For public CI/CD advice or a local workflow review, stop before private dataset inspection, `gh` authentication, secret operations, or workflow execution. Confirm the repository/environment and obtain authorization before implementing a gate or changing secrets. Before reading a Langfuse dataset, cross the instance-access guard in SKILL.md.
+
 ## Setup Checklist
 
 - [ ] Confirm the local repository is a GitHub repo. If not, `langfuse/experiment-action`
@@ -23,7 +25,7 @@ Full guide: https://langfuse.com/docs/evaluation/experiments/experiments-ci-cd
 
   > **"What regression threshold should gate the workflow? (e.g. mean score ≥ 0.8, or no more than 5% regressions)"**
 
-- [ ] **Confirm dataset shape via CLI before writing any code:**
+- [ ] **For an authorized gate implementation, confirm dataset shape via the pinned CLI before writing dataset-dependent code:**
 
   ```bash
   npx langfuse-cli api datasets list
@@ -33,7 +35,7 @@ Full guide: https://langfuse.com/docs/evaluation/experiments/experiments-ci-cd
   Inspect `input`, `expected_output`, and metadata fields so the task
   function extracts them correctly.
 
-- [ ] Use `gh` CLI to check and set secrets for the target repository:
+- [ ] Only when authorized to configure secrets, confirm the target repository/environment, check `gh` authentication, then check/set its secrets without printing their values:
 
   ```bash
   gh secret list --repo <owner>/<repo>

@@ -152,4 +152,3 @@ pass "S4: target root wins over inherited REPO_ROOT from a nested run worktree"
 
 echo ""
 echo "All 4 smoke tests passed."
-

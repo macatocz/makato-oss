@@ -10,16 +10,8 @@
 version: "1.0"
 
 bundles:
-  # Triggered when working on the makato-ux plugin's own skill files.
-  # Literal segments: plugins/makato-ux/skills → specificity ≥ 3.
-  - name: ux-skills
-    globs:
-      - "plugins/makato-ux/skills/**/*.md"
-    skills:
-      - frontend-design
-      - e2e-testing-patterns
-      - webapp-testing
-      - penpot-uiux-design
+  # Skill-file maintenance is not product UI work; do not inject UI workflows.
+  # Runtime browser verification is selected for a runtime claim, not a file type.
 
   # Triggered when working on React/TypeScript UI component files.
   # Wide globs — requires contains predicate.
@@ -36,7 +28,6 @@ bundles:
       - "useEffect"
     skills:
       - frontend-design
-      - webapp-testing
 
   # Triggered when working on CSS / styling files.
   # Wide globs — requires contains predicate.
@@ -71,14 +62,11 @@ bundles:
       - "page.click"
     skills:
       - e2e-testing-patterns
-      - webapp-testing
 
-  # Triggered when working on Penpot design spec files.
-  # Literal segment: specs → specificity = 1; contains scopes to UX artifacts.
+  # Penpot artifacts only — generic design/UX specs are not Penpot work.
   - name: ux-design-spec
     globs:
-      - "specs/**/design.md"
-      - "specs/**/ux*.md"
+      - "**/penpot/**"
+      - "specs/**/penpot*.md"
     skills:
       - penpot-uiux-design
-      - frontend-design

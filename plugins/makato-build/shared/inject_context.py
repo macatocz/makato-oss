@@ -44,11 +44,19 @@ Return shape:
 
 Callers (knowledge-scout) translate this into a build.jsonl entry shaped per
 plugins/makato-build/AGENTS.md § Skill Authoring.
+
+`resolve_context_paths(repo_root, repo_name, rules, index, keywords)` merges
+bundle rules with a parsed nested `context/<repo_name>/index.yml`. It applies
+that repo's optional `rule_aliases`, includes all mandatory and keyword-matched
+entries, and returns canonical repo-relative paths once, in first-seen order.
+It never loads an index or rule contents. A missing/empty index does not discard
+bundle rules; wrong-repo indexes and escaping paths raise HALT-006.
 """
 
 from __future__ import annotations
 
 import fnmatch
+from pathlib import Path
 from typing import Iterable
 
 
@@ -101,8 +109,8 @@ def _match_segments(path_parts: list[str], pat_parts: list[str]) -> bool:
 class BundleResolutionError(Exception):
     """Raised when the resolver cannot satisfy a hard contract requirement.
 
-    Currently the only such case is a config that omits the `default` bundle,
-    which maps to HALT-006 in plugins/makato-orchestrate/halt-conditions.md.
+    Invalid bundle registries or repository context routes map to HALT-006 in
+    plugins/makato-orchestrate/halt-conditions.md.
     """
 
     def __init__(self, message: str, halt_code: str) -> None:
@@ -253,4 +261,66 @@ def resolve_bundles(
     return rules, warning
 
 
-__all__ = ["BundleResolutionError", "resolve_bundles"]
+def resolve_context_paths(
+    repo_root: str | Path,
+    repo_name: str,
+    rules: Iterable[str],
+    index: dict | None = None,
+    keywords: Iterable[str] = (),
+) -> list[str]:
+    """Merge a selected repo's nested index and bundles without reading files.
+
+    Index paths are relative to `context/<repo_name>/`; bundle paths are
+    repo-relative (or absolute within that repo). `rule_aliases` maps local
+    bundle paths to this repo's actual layout, without changing other repos.
+    """
+    if not repo_name or repo_name in {".", ".."} or "/" in repo_name or "\\" in repo_name:
+        raise BundleResolutionError("Invalid repository context name.", halt_code="HALT-006")
+    if index is None:
+        index = {}
+    if not isinstance(index, dict) or index.get("repo", repo_name) != repo_name:
+        raise BundleResolutionError(f"Context index does not belong to `{repo_name}`.", halt_code="HALT-006")
+    aliases = index.get("rule_aliases", {}) or {}
+    entries = index.get("entries", []) or []
+    if not isinstance(aliases, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in aliases.items()):
+        raise BundleResolutionError("Context rule_aliases must map paths to paths.", halt_code="HALT-006")
+    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        raise BundleResolutionError("Context entries must be a list of mappings.", halt_code="HALT-006")
+
+    root = Path(repo_root).resolve()
+    context_root = root / "context" / repo_name
+    paths: list[str] = []
+    seen: set[str] = set()
+
+    def add(path: Path, boundary: Path) -> None:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(boundary) or (resolved.is_relative_to(root / "context") and not resolved.is_relative_to(context_root)):
+            raise BundleResolutionError(f"Context path is outside the selected repository scope: {path}", halt_code="HALT-006")
+        relative = resolved.relative_to(root).as_posix()
+        if relative not in seen:
+            seen.add(relative)
+            paths.append(relative)
+
+    for rule in rules:
+        path = root / rule.replace("{repo}", repo_name)
+        if path.is_relative_to(context_root):
+            local = path.relative_to(context_root).as_posix()
+            add(context_root / aliases.get(local, local), root)
+        else:
+            add(path, root)
+
+    terms = [word.strip().casefold() for word in keywords if word.strip()]
+    for entry in entries:
+        local = entry.get("path", entry.get("file"))
+        if not local:
+            continue
+        if not isinstance(local, str):
+            raise BundleResolutionError("Context entry path must be a string.", halt_code="HALT-006")
+        searchable = " ".join([local, entry.get("title") or "", entry.get("summary") or "", *(entry.get("keywords") or [])]).casefold()
+        mandatory = entry.get("always") is True or entry.get("type") == "harness" or any(marker in local.casefold() for marker in ("golden-rules", "anti-patterns", "harness"))
+        if mandatory or any(term in searchable for term in terms):
+            add(context_root / local, root)
+    return paths
+
+
+__all__ = ["BundleResolutionError", "resolve_bundles", "resolve_context_paths"]

@@ -5,11 +5,11 @@ description: >-
   plan solution, produce design.md + spec-delta.md, and update GitHub issue.
   Use when analysis.md exists and requirements are clear. Triggers: technical
   design, solution planning, code discovery, implementation approach, design CR.
-version: "1.5.1"
+version: "1.6.0"
 argument-hint: "[ISSUE-KEY]"
 metadata:
   authors: ["makato-change"]
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-15"
 allowed-tools: ["Bash", "Read", "Write", "Edit", "gh"]
 ---
 
@@ -478,6 +478,15 @@ Read each file identified in Step 4. For each file, focus on:
 
 Stop reading when you can answer: "What is the minimal change that satisfies the requirement
 without breaking caller contracts?" Do not read every line; focus on interfaces and patterns.
+
+For new, changed, or uncertain version-sensitive API behavior, use the selected
+repository's pinned version and evidence already supplied, pinned source/types, or versioned
+official docs. Use `makato-doc:context7` only for a missing API fact or an explicit documentation
+request, not because a file imports a library. Carry dependency/version, symbol/behavior, and
+source citations in an optional `## API Evidence` section of design.md for execute and reviewers.
+Refresh when the relevant version, API use, source revision, or assumptions change. Disclose a
+missing tool or unresolved fact rather than claiming verification; preserve the existing
+design-gap/approval contract if the missing fact prevents a correct design.
 
 ### Step 7: Design Solution Approach
 

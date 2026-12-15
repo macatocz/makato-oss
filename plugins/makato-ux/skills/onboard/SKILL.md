@@ -3,7 +3,7 @@ name: onboard
 description: Designs and improves onboarding flows, empty states, and first-run experiences to help users reach value quickly. Use when the user mentions onboarding, first-time users, empty states, activation, getting started, or new user flows.
 user-invocable: true
 argument-hint: "[target]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -18,7 +18,8 @@ these are not written to the project source tree:
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first. Additionally gather: the "aha moment" you want users to reach, and users' experience level.
+Read [shared preparation](shared/design-preparation.md). Reuse confirmed product/design
+decisions; establish the "aha moment" and users' experience level only where still unknown.
 
 ---
 

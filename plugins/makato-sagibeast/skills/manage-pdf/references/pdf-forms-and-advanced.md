@@ -83,106 +83,106 @@ writer.update_named_dest_page_form_field_values(field_values)
 
 ---
 
-## PII Redaction (GDPR-Compliant)
+## PII Redaction — Content Removal
 
-Visual overlays are NOT redaction. Content-stream removal is required.
+Visual overlays and merely saving `/Redact` annotations are NOT redaction.
+pikepdf does not apply those annotations by saving the file. Use a library that
+actually removes the intersecting content, then verify the saved result.
 
-### Install pikepdf
+### Version and scope
 
-```bash
-pip install pikepdf
-```
+The example below uses PyMuPDF's `add_redact_annot()` followed by
+`apply_redactions(images=2, graphics=2, text=0)` and a full save with garbage
+collection. These arguments are verified against the
+[PyMuPDF 1.24.2 implementation](https://github.com/pymupdf/PyMuPDF/blob/1.24.2/src/utils.py#L4140-L4159)
+and [versioned redaction documentation](https://github.com/pymupdf/PyMuPDF/blob/1.24.2/docs/page.rst).
+Use the consumer's compatible pin and approved library license; do not install
+or upgrade to latest implicitly.
 
-### Coordinate Mapping
+Before running:
 
-pdfplumber reports bounding boxes in PDF user-space (origin bottom-left).
-pikepdf uses the same coordinate system on most PDFs, but some PDFs have a
-non-zero `MediaBox` origin or a page rotation — translate coordinates:
+1. Detect candidate PII, including multi-word/wrapped values, and confirm the
+   intended redaction scope. Regex hits alone do not prove complete coverage.
+2. Derive reviewed regions from this exact source PDF in **PyMuPDF's unrotated
+   page coordinates**, with zero-based page indices. Do not pass pdfplumber
+   boxes through unchanged: its `top`/`bottom` values are measured from the top;
+   crop offsets, page rotation, and OCR pixel-to-page scaling must be accounted
+   for. Render a preview to confirm each region before applying it.
+3. Agree to produce a new sanitized publication copy. The example also scrubs
+   metadata, embedded/attached files, hidden text, JavaScript, links, form values,
+   and annotation responses; confirm that removal before executing it.
+   Preserve the signed original, since PDF editing invalidates signatures.
 
-```python
-import pdfplumber
-import pikepdf
-from pikepdf import Pdf, Dictionary, Array, Name, Rectangle
-
-def get_page_mediabox_origin(pdf_path: str, page_idx: int) -> tuple[float, float]:
-    with pikepdf.open(pdf_path) as pdf:
-        page = pdf.pages[page_idx]
-        mb = page.MediaBox
-        return float(mb[0]), float(mb[1])  # (x_origin, y_origin)
-```
-
-### Full Redaction Flow
-
-```python
-import pdfplumber
-import pikepdf
-from pikepdf import Pdf, Dictionary, Array, Name, Rectangle
-import re
-
-def redact_pii(input_path: str, output_path: str, patterns: dict) -> int:
-    """
-    Redacts matched PII by adding a pikepdf redaction annotation and
-    applying it. Returns count of redactions applied.
-    """
-    # Step 1: detect using pdfplumber for accurate coordinates
-    hits = []
-    with pdfplumber.open(input_path) as plumber_pdf:
-        for page_num, page in enumerate(plumber_pdf.pages):
-            for name, pattern in patterns.items():
-                for word in page.extract_words():
-                    if pattern.search(word["text"]):
-                        hits.append({
-                            "page": page_num,
-                            "bbox": (word["x0"], word["top"],
-                                     word["x1"], word["bottom"]),
-                            "pattern": name,
-                            "text": word["text"],
-                        })
-
-    # Step 2: apply via pikepdf content-stream redaction
-    with pikepdf.open(input_path) as pdf:
-        for hit in hits:
-            page = pdf.pages[hit["page"]]
-            x0, top, x1, bottom = hit["bbox"]
-            # PDF y-axis is bottom-up; pdfplumber top is from top
-            # Convert: pdf_y = page_height - plumber_top
-            page_height = float(page.MediaBox[3]) - float(page.MediaBox[1])
-            pdf_y0 = page_height - bottom
-            pdf_y1 = page_height - top
-
-            # Add redaction annotation (Redact subtype)
-            annot = Dictionary(
-                Type=Name("/Annot"),
-                Subtype=Name("/Redact"),
-                Rect=Array([x0, pdf_y0, x1, pdf_y1]),
-                IC=Array([0, 0, 0]),  # black fill
-                F=pikepdf.Pdf.make_indirect(pdf, 4),  # print flag
-            )
-            if "/Annots" not in page:
-                page["/Annots"] = Array()
-            page["/Annots"].append(pdf.make_indirect(annot))
-
-        # Apply redactions (removes content stream text under annotations)
-        pdf.save(output_path, compress_streams=False)
-
-    return len(hits)
-```
-
-Note: `compress_streams=False` is required for PDF 1.5+ files that use
-cross-reference streams — omitting it causes a `PdfError` on save.
-
-### Verification After Redaction
-
-Always verify that redaction removed the text from the content stream, not just
-visually:
+### Apply confirmed regions
 
 ```python
-with pdfplumber.open(output_path) as pdf:
-    for page in pdf.pages:
-        text = page.extract_text() or ""
-        for name, pattern in patterns.items():
-            if pattern.search(text):
-                raise ValueError(f"Redaction failed: {name} still present in {output_path}")
+from pathlib import Path
+import fitz  # PyMuPDF
+
+
+def redact_regions(input_path: str, output_path: str, regions: dict[int, list[tuple]]) -> int:
+    """Apply reviewed regions; output must be a new, unused path."""
+    if Path(output_path).exists():
+        raise FileExistsError(output_path)
+    count = 0
+    with fitz.open(input_path) as pdf:
+        for page_index, boxes in regions.items():
+            page = pdf[page_index]
+            for box in boxes:
+                page.add_redact_annot(fitz.Rect(box), fill=(0, 0, 0))
+                count += 1
+            # Remove intersecting text, image pixels, and vector graphics.
+            page.apply_redactions(images=2, graphics=2, text=0)
+        pdf.scrub(redactions=False)
+        pdf.save(output_path, garbage=4, deflate=True, incremental=False)
+    return count
+```
+
+`images=2` replaces intersecting image pixels. An original image reused elsewhere
+can remain referenced in the file: inspect/redact every affected use, or do not
+claim the source image is gone. `graphics=2` removes overlapping vector graphics;
+review collateral removal of borders, signatures, or nearby content.
+
+### Verification before delivery
+
+Reopen the saved file independently. Confirm the selected values are absent from
+text extraction/search and the rendered page; run OCR on raster content. Inspect
+all pages, reused image objects, metadata, form values, annotations, and attachments
+for residual PII. A clean text search alone cannot validate a scanned PDF. A zero
+region count is not evidence that the file contains no PII.
+
+Do not deliver the output as redacted when any layer is unverified or a match
+remains. Keep the original and the review/audit record; log page/region counts and
+provenance, not secret values or raw PII. Content removal is not by itself a
+certification of GDPR compliance.
+
+This tiny synthetic check catches the visual-overlay/unapplied-annotation failure
+without using a private contract; it does not replace image/OCR and ancillary-data
+verification for a real document:
+
+```python
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import fitz
+
+with TemporaryDirectory() as tmp:
+    source = str(Path(tmp) / "source.pdf")
+    output = str(Path(tmp) / "redacted.pdf")
+    secret = "private@example.test"
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((72, 72), "Keep this public text.")
+        page.insert_text((72, 100), secret)
+        pdf.save(source)
+    with fitz.open(source) as pdf:
+        regions = {0: [tuple(rect) for rect in pdf[0].search_for(secret)]}
+    assert redact_regions(source, output, regions) == 1
+    with fitz.open(output) as pdf:
+        text = pdf[0].get_text()
+        assert secret not in text
+        assert "Keep this public text." in text
+    with fitz.open(source) as pdf:
+        assert secret in pdf[0].get_text()
 ```
 
 ---
@@ -256,8 +256,8 @@ pdf-lib supports flattening via `form.flatten()` before `pdfDoc.save()`.
 | Error | Cause | Fix |
 |---|---|---|
 | `PdfReadError: EOF marker not found` | Truncated download or corrupt transfer | `qpdf --linearize input.pdf output.pdf` to repair |
-| pikepdf `PdfError` on save | Cross-reference streams (PDF 1.5+) | Add `compress_streams=False` to `pdf.save()` |
+| Redaction annotation still present but text extractable | Redaction was marked, not applied | Use `apply_redactions()` and verify a full, garbage-collected output save |
 | Form fields not updated after `update_page_form_field_values` | Multi-page form with document-level fields | Use `update_named_dest_page_form_field_values` |
 | XFA form — `get_fields()` returns `None` | pypdf cannot handle XFA | Use pdf-lib or notify user |
-| Redaction text still extractable after save | Content stream not cleared | Verify pikepdf version ≥ 8; use `compress_streams=False` |
+| Redacted PII remains in an image, OCR layer, metadata, or attachment | Incomplete scope or reused data | Inspect/remove every affected representation; do not deliver as redacted until verified |
 | pypdfium2 import error on macOS ARM | Binary incompatibility | `pip install pypdfium2 --force-reinstall` |

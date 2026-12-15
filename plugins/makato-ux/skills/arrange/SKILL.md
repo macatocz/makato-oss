@@ -3,7 +3,7 @@ name: arrange
 description: Improve layout, spacing, and visual rhythm. Fixes monotonous grids, inconsistent spacing, and weak visual hierarchy. Use when the user mentions layout feeling off, spacing issues, visual hierarchy, crowded UI, alignment problems, or wanting better composition.
 user-invocable: true
 argument-hint: "[target]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -20,7 +20,8 @@ Assess and improve layout and spacing that feels monotonous, crowded, or structu
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first.
+Read [shared preparation](shared/design-preparation.md). Use the existing layout and design
+authority for a repair; do not start a brand-discovery workflow for a spacing fix.
 
 ---
 
@@ -57,7 +58,8 @@ Analyze what's weak about the current spatial design:
 
 ## Plan Layout Improvements
 
-Consult the [spatial design reference](reference/spatial-design.md) from the frontend-design skill for detailed guidance on grids, rhythm, and container queries.
+If grid, rhythm, or container-query guidance is missing, read only the relevant section of
+the [spatial design reference](shared/spatial-design.md). Do not invoke a full design workflow.
 
 Create a systematic plan:
 

@@ -4,6 +4,13 @@
 
 ### Changed
 
+- Existing-design UX passes share scoped preparation instead of requiring a full
+  frontend/brand-discovery workflow. Adapt, normalize, and polish focus checks on
+  affected supported states while retaining runtime, keyboard, focus, and contrast evidence.
+- Frontend implementation, component-pattern lookup, Penpot design work, E2E suite
+  authoring, and interactive browser verification have distinct routing; generic UX
+  specs and skill-file maintenance no longer inject unrelated UI workflows.
+
 - `webapp-testing` v1.2.0 selects localhost only after verifying a co-located
   public-to-local port mapping and app response; keeps an explicit runtime URL
   override and distinguishes browser TLS/network limitations from app failure.

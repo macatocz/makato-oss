@@ -3,7 +3,7 @@ name: critique
 description: Evaluate design from a UX perspective, assessing visual hierarchy, information architecture, emotional resonance, cognitive load, and overall quality with quantitative scoring, persona-based testing, and actionable feedback. Use when the user asks to review, critique, evaluate, or give feedback on a design or component.
 user-invocable: true
 argument-hint: "[area (feature, page, component...)]"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -18,7 +18,8 @@ these are not written to the project source tree:
 
 ## MANDATORY PREPARATION
 
-Invoke /impeccable-frontend-design — it contains design principles, anti-patterns, and the **Context Gathering Protocol**. Follow the protocol before proceeding — if no design context exists yet, you MUST run /teach-impeccable first. Additionally gather: what the interface is trying to accomplish.
+Read [shared preparation](shared/design-preparation.md). Use the existing design authority
+and clarify only missing decisions about what the interface is trying to accomplish.
 
 ---
 
@@ -32,7 +33,10 @@ Evaluate the interface across these dimensions:
 
 **This is the most important check.** Does this look like every other AI-generated interface from 2024-2025?
 
-Review the design against ALL the **DON'T** guidelines in the frontend-design skill — they are the fingerprints of AI-generated work. Check for the AI color palette, gradient text, dark mode with glowing accents, glassmorphism, hero metric layouts, identical card grids, generic fonts, and all other tells.
+Check whether the requested interface falls back to generic palettes, decorative gradient
+text, gratuitous glowing accents or glassmorphism, hero metrics, identical card grids, and
+unconsidered typography. Judge these against the approved design direction, not a requirement
+to load every guideline from another skill or reject an intentional brand choice.
 
 **The test**: If you showed this to someone and said "AI made this," would they believe you immediately? If yes, that's the problem.
 

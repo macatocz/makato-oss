@@ -10,10 +10,10 @@ description: >-
   Keywords: reflexion, self-improving agent, lessons, iterative feedback,
   lesson reducer, attempt cap, convergence, human-in-the-loop loop,
   unique_lessons_reducer, lesson pruning, InMemorySaver test. Python-only.
-version: "1.3.0"
+version: "1.3.1"
 metadata:
   Authors: makato-langgraph contributors
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-15"
 argument-hint: "[task description] [--max-attempts N] [--thread-id ID]"
 ---
 <overview>
@@ -62,14 +62,7 @@ The `unique_lessons_reducer` deduplicates by exact stripped text, but semantic d
 1. **Quantity dilution**: past ~15–20 lessons, act() system prompt grows long enough to push task instructions out of the model's effective attention window.
 2. **Contradiction accumulation**: older lessons from different task contexts conflict with newer ones; the model averages them, reducing quality.
 
-Prune when `len(state["lessons"]) > 15`:
-```python
-def prune_lessons(lessons: list[str], keep: int = 10) -> list[str]:
-    """Keep the most recent lessons. Older lessons from different contexts
-    corrupt newer, more task-specific ones — recency beats completeness here."""
-    return lessons[-keep:]
-```
-Call `prune_lessons` at the start of `act()` before injecting into the system prompt. Do not prune the stored state — only prune what you feed to the LLM.
+Prune what `act()` sees, not stored state: the runnable example supplies the most recent 10 lessons to the LLM while retaining the complete reducer-backed history. Consider pruning once more than 15 lessons accumulate; the helper lives with the implementation in `references/graph-boilerplate.md`.
 
 ### Convergence Detection
 
@@ -107,7 +100,7 @@ thread_id determines which lessons the agent inherits. Getting scope wrong is th
 
 <reflexion-loop-diagram>
 
-```
+```text
 START -> act -> (has tool calls?) -> tools -> feedback -> (approved?) -> finalize -> END
                       |                                       |
                       +-> feedback -> reflect -> (retry?) -> act
@@ -127,30 +120,9 @@ Nodes:
 
 ---
 
-## State Definition
+## State Contract
 
-<ex-reflexion-state>
-<python>
-Reflexion state with message history, lessons (custom reducer), and attempt tracking.
-`unique_lessons_reducer` is defined in the **Unique Lessons Reducer** section below — use
-that annotated copy, not inline here.
-```python
-import operator
-from typing import Annotated, Any, TypedDict
-from langchain_core.messages import BaseMessage
-
-# unique_lessons_reducer defined below — see "Unique Lessons Reducer" section
-class ReflexionState(TypedDict, total=False):
-    messages: Annotated[list[BaseMessage], operator.add]   # Chat history (accumulates)
-    attempt: int                                            # Current iteration
-    lessons: Annotated[list[str], unique_lessons_reducer]   # Persisted lessons (deduplicated)
-    feedback: str                                           # Human feedback text
-    approved: bool                                          # Human approval flag
-    history: Annotated[list[dict[str, Any]], operator.add]  # Audit trail
-    final: str                                              # Final synthesized answer
-```
-</python>
-</ex-reflexion-state>
+`messages` and `history` append with `operator.add`; `lessons` merges with `unique_lessons_reducer` below. `attempt` counts completed `act` invocations; each `act` increments it once. `feedback`, `approved`, and `final` hold the latest scalar values. The full `ReflexionState` schema lives with the runnable implementation in `references/graph-boilerplate.md`.
 
 ---
 
@@ -188,103 +160,11 @@ def unique_lessons_reducer(left: list[str] | None, right: list[str] | None) -> l
 
 ## Graph Construction
 
-**MANDATORY: Load `references/graph-boilerplate.md`** when the user asks "how do I wire the graph", "add_node / add_edge", "compile with checkpointer", or is assembling the StateGraph for the first time.
+Load [references/graph-boilerplate.md](references/graph-boilerplate.md) when assembling the graph, implementing/changing its nodes, or asking for a runnable example. It contains the state schema, node bodies, and wiring as one complete pattern. Skip it for reducer-only, thread-scope, or stop-condition questions.
 
-<ex-reflexion-graph>
-<python>
-Build the reflexion graph with act-tools-feedback-reflect-finalize loop.
-```python
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_core.output_parsers import JsonOutputParser
-from langgraph.graph import StateGraph, START, END
-from langgraph.prebuilt import ToolNode
-from langchain_openai import ChatOpenAI
+Keep the routing contract: `act → tools → feedback` when tool calls exist, otherwise `act → feedback`; approval goes directly to `finalize`, rejection goes through `reflect`. After reflection, finalize when `attempt >= max_attempts` or the two most recent feedback notes are identical and non-empty; otherwise retry `act`. The attempt cap remains independent of convergence and any LLM-proposed `should_retry` value. Finalizing because of a cap/convergence is not human approval.
 
-def build_reflexion_graph(tools, max_attempts: int = 3, checkpointer=None):
-    parser = JsonOutputParser()
-
-    def act(state: ReflexionState) -> dict:
-        """LLM acts guided by accumulated lessons."""
-        attempt = int(state.get("attempt", 0)) + 1
-        lessons = prune_lessons(state.get("lessons", []) or [])  # prune before injecting
-        lessons_text = "\n".join(f"- {l}" for l in lessons) if lessons else "(none)"
-
-        llm = ChatOpenAI(model="gpt-4.1", temperature=0.2)
-        llm_with_tools = llm.bind_tools(tools)
-
-        system = SystemMessage(content=(
-            "You are a careful, tool-using assistant.\n"
-            f"LESSONS:\n{lessons_text}\n\n"
-            "Use lessons to avoid repeating past mistakes."
-        ))
-        convo = [system] + (state.get("messages", []) or [])
-        response = llm_with_tools.invoke(convo)
-        return {"messages": [response], "attempt": attempt}
-
-    def feedback(state: ReflexionState) -> dict:
-        """Collect human approval and improvement notes.
-
-        PRODUCTION: Replace this node with the interrupt/resume pattern from
-        langgraph-human-in-the-loop. input() blocks the event loop and cannot
-        be used in async graphs, web servers, or any multi-user context.
-
-        MANDATORY: Load langgraph-human-in-the-loop when replacing this node
-        for production deployment.
-        """
-        # DEV/TESTING ONLY — replace with interrupt() for production
-        approved = input("Approve? (y/n): ").strip().lower().startswith("y")
-        notes = "" if approved else input("What should improve? ").strip()
-        feedback_msg = HumanMessage(content=f"FEEDBACK: approved={approved}; notes={notes}")
-        return {
-            "approved": approved,
-            "feedback": notes,
-            "messages": [feedback_msg],
-            "history": [{"attempt": state.get("attempt", 1), "approved": approved, "notes": notes}],
-        }
-
-    def reflect(state: ReflexionState) -> dict:
-        """Convert feedback into compact, reusable lessons."""
-        llm = ChatOpenAI(model="gpt-4.1", temperature=0.0)
-        system = SystemMessage(content=(
-            "Convert feedback into compact lessons (short imperatives).\n"
-            "Return JSON: {\"lessons\": string[], \"should_retry\": boolean}"
-        ))
-        user = HumanMessage(content=f"Feedback: {state.get('feedback', '')}")
-        response = llm.invoke([system, user])
-        try:
-            data = parser.parse(response.content)
-            new_lessons = [l for l in data.get("lessons", []) if isinstance(l, str) and l.strip()]
-        except Exception:
-            new_lessons = ["Verify facts before answering.", "Prefer concise structured output."]
-        return {"lessons": new_lessons}
-
-    def finalize(state: ReflexionState) -> dict:
-        """Synthesize final answer from conversation and lessons."""
-        llm = ChatOpenAI(model="gpt-4.1", temperature=0.2)
-        system = SystemMessage(content="Produce the final answer. Be clear and concise.")
-        convo = [system] + (state.get("messages", []) or [])
-        response = llm.invoke(convo)
-        return {"final": response.content.strip(), "messages": [response]}
-
-    # See references/graph-boilerplate.md for add_node/add_edge/compile wiring
-    builder = StateGraph(ReflexionState)
-    builder.add_node("act", act)
-    builder.add_node("tools", ToolNode(tools))
-    builder.add_node("feedback", feedback)
-    builder.add_node("reflect", reflect)
-    builder.add_node("finalize", finalize)
-
-    builder.add_edge(START, "act")
-    builder.add_conditional_edges("act", lambda s: "tools" if (s.get("messages") or [None])[-1] and getattr((s.get("messages") or [None])[-1], "tool_calls", None) else "feedback", {"tools": "tools", "feedback": "feedback"})
-    builder.add_edge("tools", "feedback")
-    builder.add_conditional_edges("feedback", lambda s: "finalize" if s.get("approved") else "reflect", {"finalize": "finalize", "reflect": "reflect"})
-    builder.add_conditional_edges("reflect", lambda s: "finalize" if int(s.get("attempt", 0)) >= max_attempts or (len(s.get("history", [])) >= 2 and s["history"][-1].get("notes") == s["history"][-2].get("notes") and s["history"][-1].get("notes")) else "act", {"finalize": "finalize", "act": "act"})
-    builder.add_edge("finalize", END)
-
-    return builder.compile(checkpointer=checkpointer) if checkpointer else builder.compile()
-```
-</python>
-</ex-reflexion-graph>
+The reference's `input()` feedback is local-REPL-only. For production feedback, load `langgraph-human-in-the-loop`: `interrupt()` requires a checkpointer and `thread_id`; resume with `Command(resume=payload)` on the same thread, not a fresh input dict or `Command(update=...)`. The interrupted node restarts from its beginning, so pre-interrupt side effects must be idempotent.
 
 ---
 
@@ -292,36 +172,7 @@ def build_reflexion_graph(tools, max_attempts: int = 3, checkpointer=None):
 
 **MANDATORY: Load `langgraph-persistence`** before wiring a PostgresSaver — it covers `.setup()` DDL lifecycle, connection pooling, and AsyncPostgresSaver for async graphs.
 
-<ex-reflexion-persistence>
-<python>
-Use PostgresSaver so lessons persist across process restarts. Use InMemorySaver for tests.
-```python
-from langgraph.checkpoint.postgres import PostgresSaver
-from langchain_core.messages import HumanMessage
-
-def run_reflexion(prompt: str, conn_string: str = "postgresql://user:pass@localhost/db", thread_id: str = "default"):
-    """Run reflexion agent with persistent lessons."""
-    with PostgresSaver.from_conn_string(conn_string) as checkpointer:
-        checkpointer.setup()  # DDL only — call once at startup, not per-request
-        app = build_reflexion_graph(
-            tools=my_tools,
-            max_attempts=3,
-            checkpointer=checkpointer,
-        )
-        config = {"configurable": {"thread_id": thread_id}}
-        initial = {"messages": [HumanMessage(content=prompt)], "attempt": 0, "lessons": [], "history": []}
-        result = app.invoke(initial, config=config)
-        return result
-
-# First run: agent learns lessons
-result1 = run_reflexion("Analyze this data", thread_id="session-1")
-
-# Second run (same thread): agent starts with previously learned lessons
-result2 = run_reflexion("Analyze different data", thread_id="session-1")
-```
-
-</python>
-</ex-reflexion-persistence>
+Compile the graph with the saver, call `.setup()` once at startup (not per request), and keep that saver alive for the graph's lifetime. Supply a task/user-scoped `thread_id` on each invocation. Reusing the same thread merges existing lessons; passing `lessons=[]` does not clear a reducer-backed list. Use a new thread for unrelated work; do not restart an interrupted run with initial state.
 
 ---
 
@@ -335,10 +186,12 @@ Key points:
 - Use `InMemorySaver` for all unit/CI tests. Reserve `PostgresSaver` for integration smoke tests only.
 - `FakeListChatModel` from `langchain_core.language_models.fake` lets you test reflect() and act() without calling the OpenAI API.
 
-Three test scenarios to always cover:
+Cover the distinct stop paths:
+
 1. Immediate approval (1 attempt, lessons unchanged)
-2. One rejection then approval (lessons accumulate, reflect() fires)
-3. Convergence detection (identical feedback twice stops the loop before max_attempts)
+2. One rejection then approval (lessons accumulate, `reflect()` fires)
+3. Identical non-empty feedback twice stops before `max_attempts`
+4. Distinct repeated rejections reach exactly `max_attempts` and finalize without setting approval
 
 ---
 
@@ -368,39 +221,6 @@ Why: `unique_lessons_reducer` deduplicates exact-match text but not semantic var
 Why: LLMs occasionally return markdown code fences, trailing commas, or prose explanations alongside the JSON. `JsonOutputParser` raises on all of these. Without a `try/except`, a single malformed reflect output crashes the entire reflexion run — including discarding all lessons learned in earlier attempts. The fallback ensures the loop continues with a generic lesson rather than failing completely.
 
 ---
-
-## Code Fix Examples
-
-<fix-lesson-format>
-<python>
-Lessons should be short imperatives, not paragraphs.
-```python
-# WRONG: Verbose lessons waste context window
-lessons = ["When the user asks about data analysis, make sure to verify all facts and provide comprehensive explanations with multiple examples..."]
-
-# CORRECT: Short imperatives that guide behavior
-lessons = ["Verify facts before answering.", "Prefer concise structured output.", "Cite sources when uncertain."]
-```
-</python>
-</fix-lesson-format>
-
-<fix-reflect-json-parsing>
-<python>
-Always wrap lesson extraction in try/except with fallback.
-```python
-# WRONG: Crashes if LLM returns malformed JSON
-data = parser.parse(response.content)
-new_lessons = data["lessons"]
-
-# CORRECT: Fallback to generic lessons on parse failure
-try:
-    data = parser.parse(response.content)
-    new_lessons = [l for l in data.get("lessons", []) if isinstance(l, str) and l.strip()]
-except Exception:
-    new_lessons = ["Verify facts before answering.", "Prefer concise structured output."]
-```
-</python>
-</fix-reflect-json-parsing>
 
 <boundaries>
 ### What This Skill Does NOT Cover

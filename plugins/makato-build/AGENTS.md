@@ -126,18 +126,18 @@ makato-build/
 
 `coder` runs at `bypassPermissions`. See each skill's SKILL.md for its step contract.
 
-## Versioning
-
-- No `version` in plugin.json (repo versioned via release-please + git tags)
-- Skill versions: bumped in SKILL.md frontmatter per feature PR
-- Agent versions: bumped in agent frontmatter per feature PR
-- CHANGELOG.md: updated with each PR
-
 ## Skill Routing — recommended_skills[] propagation chain (agent-skill-routing #146)
 
-> **Documentation-skill obligations (suite-wide):** the **coder** MUST use `makato-doc`'s
-> `context7` to check current API docs before writing code; `.md`/README work MUST use `markdown` /
-> `crafting-effective-readmes` / `writing-clearly-and-concisely`. See repo-root `AGENTS.md` § *Documentation skills*.
+> **Documentation-skill obligations (suite-wide):** new, changed, or uncertain version-sensitive
+> API behavior needs evidence for the selected repository's pinned dependency version. Reuse
+> supplied citations, source/types, or versioned official docs; use `makato-doc:context7` when a
+> relevant fact is missing or documentation is explicitly requested. Imports, unchanged known
+> idioms, and pure doc edits do not trigger external lookups. Coordinators forward available
+> dependency/version, symbol/behavior, and source citations as optional `API_EVIDENCE` in existing
+> dispatch context and carry result citations to reviewers. Refresh only after a relevant input
+> changes; disclose unavailable tools or unresolved API facts, never claim a lookup occurred.
+> Evidence never overrides `PLAN_CONTEXT.Hard Constraints` or `PLAN_CONTEXT.Standards`.
+> `.md`/README work uses `markdown` / `crafting-effective-readmes` / `writing-clearly-and-concisely`.
 
 `build-refine`, `build-implement-tdd`, `build-implement-goal`, `sensor-fixer`, and `coder`
 implement the downstream half of the agent-skill-routing chain. `build-refine` copies a
@@ -194,5 +194,3 @@ documentation-agent sole checkbox writer); forward-only (never unchecks; unverif
 - [ ] No resume/orchestration logic — single-session execution only
 - [ ] Skill emits JSONL log entries (session start, each step, session end)
 - [ ] README Workflow section updated (new/changed skills must document their step, input, output)
-- [ ] CHANGELOG updated
-- [ ] Conventional commit title: `type(makato-build): description`

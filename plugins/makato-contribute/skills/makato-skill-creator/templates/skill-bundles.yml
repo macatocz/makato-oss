@@ -10,10 +10,10 @@
 version: "1.0"
 
 bundles:
-  # Triggered when working on the makato-<plugin> plugin's own skill files.
-  # Literal segments: plugins/makato-<plugin>/skills → specificity ≥ 3 (narrow glob).
-  - name: <prefix>-skills
+  # Route to actual domain files; do not automatically fan out on the plugin's own skills.
+  - name: <prefix>-<domain>
     globs:
-      - "plugins/makato-<plugin>/skills/**/*.md"
+      - "<precise-domain-glob>"
+    # Add contains or task_contains for wide globs; optional authoring bundles target one operation.
     skills:
       - <skill-name>

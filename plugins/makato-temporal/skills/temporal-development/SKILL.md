@@ -11,16 +11,14 @@ description: >-
   CLI", "start a dev server", "run temporal server start-dev", "temporal
   workflow start", "temporal workflow execute", "temporal workflow signal",
   "temporal workflow query", "temporal workflow update".
-version: 0.8.0
+version: 0.8.1
 metadata:
   Authors: makato-temporal
-  last_updated: 2026-08-05
+  last_updated: 2026-12-15
 argument-hint: "<task description, e.g. 'debug Python workflow non-determinism' or 'build TypeScript saga with compensation'>"
 ---
 
 # Skill: temporal-development
-
-Python is the canonical SDK for the sagibeast (CMAI) durable-execution runtime — see § Sagibeast Runtime Alignment before generating any workflow code for that platform.
 
 ## JSONL Audit Logging
 
@@ -30,7 +28,7 @@ Append the following JSONL entry to `specs/<KEY>/build.jsonl` when this skill is
 {"ts":"<ISO-8601-ms>","skill":"temporal-development","story":"<KEY>","step":"session-start","status":"start","data":{"task":"<argument-hint value>"}}
 ```
 
-Replace `<KEY>` with the specs folder key for the current work item (e.g. `710-makato-temporal-feat-resolve-1-feature-a`) and `<argument-hint value>` with the task description provided when the skill was invoked (the `argument-hint` frontmatter describes the expected format).
+`<KEY>` is the current specs folder key; `<argument-hint value>` is the requested task.
 
 ---
 
@@ -40,37 +38,41 @@ Before generating or reviewing any workflow code, apply **replay-first thinking*
 
 The second non-obvious frame: **activity boundaries are the serialization fence**. I/O, external calls, non-deterministic operations, and heavy computation belong in Activities — not because it is "cleaner" but because the Event History records activity outputs, not inputs. Crossing the fence wrong (I/O inside the workflow, business logic inside the worker's main loop) breaks replay-ability in ways that corrupt the persisted history and cannot be repaired by redeployment alone.
 
-These two frames should govern every code-review and code-generation decision in this skill.
-
 ---
 
 ## Entry Decision Tree
 
-Classify the task first to load only the references you need:
+Choose **SDK/code**, **CLI/server operation**, or **mixed** before prerequisites.
+SDK-only work never preflights CLI/connectivity; CLI-only work skips SDK setup
+guides. Mixed work enters each boundary only when needed.
+
+Paths in the table are relative to `references/`. Load only matching rows, at
+point of use; mandatory code checks remain mandatory. For Sagibeast, start with
+its runtime alignment.
 
 | Task type | References to load |
 |-----------|-------------------|
-| Write or review workflow / activity code | MANDATORY: `core/determinism.md` + `{language}/determinism.md` |
-| Debug non-determinism / stuck workflow | `core/troubleshooting.md` + `core/error-reference.md` |
-| Change code on a running workflow | MANDATORY: `core/versioning.md` + `{language}/versioning.md` |
-| Signals / queries / updates / saga | `core/patterns.md` + `{language}/patterns.md` |
-| Write or review workflow tests | MANDATORY: `{language}/testing.md` |
-| CLI workflow interaction only | `core/cli-workflow-commands.md` only |
-| Multi-tenant or tiered workload | `core/priority-fairness.md` (see § Task Queue Priority) |
-| Sagibeast (CMAI) platform | MANDATORY: `core/sagibeast-runtime.md` FIRST |
-| Integrating AI / LLM workloads | `core/ai-patterns.md` + `{language}/ai-patterns.md` (Python only for language variant) |
+| Write/review workflow or activity code | MANDATORY: `core/determinism.md` + `{language}/determinism.md`; after generation check `core/gotchas.md` + `{language}/gotchas.md` |
+| Debug stuck/failed/non-deterministic workflows | `core/troubleshooting.md` + `core/error-reference.md` |
+| Change a running workflow's code | MANDATORY: `core/versioning.md` + `{language}/versioning.md` |
+| Signals, queries, updates, saga, child workflows, compensation | `core/patterns.md` + `{language}/patterns.md` |
+| Write/review workflow tests | MANDATORY: `{language}/testing.md`; use Temporal's test environment, not ordinary scheduling mocks |
+| CLI workflow interaction | `core/cli-workflow-commands.md` |
+| Interactive signal/query/update testing | `core/interactive-workflows.md` |
+| Dev server, workers, developer cycle | `core/dev-management.md` |
+| Multi-tenant, tiered, or shared Worker workloads | Proactively recommend fairness; load `core/priority-fairness.md` |
+| Sagibeast (CMAI) code | MANDATORY FIRST: `core/sagibeast-runtime.md`; Python `temporalio` only |
+| AI/LLM workloads | `core/ai-patterns.md`; additionally `python/ai-patterns.md` for Python |
 
-**Unsupported language** (not Python / TypeScript / Java / Rust): Use AskUserQuestion to surface the limitation with selectable options — e.g. "The makato-temporal plugin carries guides for Python, TypeScript, Java, and Rust only. Which of these is closest to your target, or should I work from general Temporal documentation?" Do not generate code for other languages from training-data assumptions alone.
+**Unsupported language:** use `AskUserQuestion` to offer Python/TypeScript/Java/Rust or general Temporal docs. Do not invent unsupported SDK code from training memory.
 
-**Rust SDK note:** Rust is Public Preview. The Rust references are consolidated in a single file (`references/rust/rust.md`). For Rust, all `{language}/*` patterns in this skill (determinism, patterns, versioning, gotchas, testing) resolve to `rust/rust.md` — per-topic sub-files do not exist for Rust yet. Load `rust/rust.md` first and note any gaps explicitly to the user.
+**Rust is Public Preview:** all `{language}/*` references resolve to the single `references/rust/rust.md`, not nonexistent per-topic files. Load it first for Rust and disclose uncovered topics/version uncertainty.
 
-In all other reference paths, replace `{language}` with: `python`, `typescript`, or `java`.
+Otherwise `{language}` means `python`, `typescript`, or `java`.
 
 ---
 
 ## Anti-patterns
-
-The following failures surface only during replay or in production — never during initial local execution. Each has a non-obvious root cause that experience alone teaches.
 
 **NEVER call `datetime.now()`, `random.*`, `uuid4()`, or perform any I/O inside a `@workflow.defn` / `@WorkflowMethod` / workflow class.**
 WHY: Workflow code executes twice — once on first run, and again on every replay after a Worker restart or failure. A non-deterministic call produces a different value on replay than during first execution, yielding a Command that does not match the stored Event. The result is a `NonDeterministicError` that permanently blocks the workflow run. The SDK cannot self-repair this; the only resolution is patching the workflow definition or terminating the affected runs. Use Temporal's replay-safe equivalents: `workflow.now()`, `workflow.random()`, `workflow.uuid4()`.
@@ -92,68 +94,35 @@ WHY: Adding a new `if` / `elif` / `when` branch, removing an existing one, or ch
 
 ---
 
-## Step 1: Ensure Temporal CLI is Installed
+## SDK/code prerequisites
 
-Check if `temporal` is on the PATH. If not, follow `references/core/install_cli.md` for platform-specific installation steps.
+Identify the target language and installed/locked SDK version from the consumer repository. Keep that pin unless an upgrade is requested; verify new, changed, or uncertain APIs against matching source, types, or versioned docs. Do not query or install latest just to match these references.
 
----
+Load a getting-started guide only when bootstrapping a new application/worker, adding a new SDK, or resolving a setup gap. Existing-code review uses the relevant topic references directly; it does not need CLI installation or a getting-started walkthrough.
 
-## Step 2: Load the Language Guide
-
-Read the getting-started guide for the target language:
-
-- Python → `references/python/python.md`
-- TypeScript → `references/typescript/typescript.md`
-- Java → `references/java/java.md`
-- Rust → `references/rust/rust.md` (Public Preview — all Rust-specific guidance in one file)
+For setup, use `references/python/python.md`, `references/typescript/typescript.md`, `references/java/java.md`, or the consolidated `references/rust/rust.md`, according to the selected language.
 
 ---
 
-## Step 3: Load Scenario-Specific References
+## CLI/server operation prerequisites
 
-Load references **at point of use** — do not front-load the full reference library on every invocation.
+Before an actual CLI invocation, check that `temporal` is on PATH and read its installed version and the relevant command's `--help`. If absent, load `references/core/install_cli.md`; installation or upgrade needs authorization and a selected version, respecting any project pin rather than implicitly choosing latest. Reading or explaining CLI documentation alone does not require installing the binary.
 
-### MANDATORY Triggers
+Before connecting, confirm the dev/self-hosted/Cloud target, address, namespace, and required TLS/authentication configuration. Do not use an implicit localhost/default namespace when the target is unresolved, print credentials, or infer permission to mutate from a read-only request. Start/execute/signal/update/reset/terminate, dev-server startup, worker startup, and installs are side effects: perform only the requested/authorized operation on the selected target. Keep the dev server out of production.
 
-**Writing or reviewing any workflow / activity code:**
-Load `references/core/determinism.md` + `references/{language}/determinism.md` before generating code. Non-determinism bugs permanently block running workflow instances and cannot be resolved by redeploying workers alone.
-Also load `references/core/gotchas.md` + `references/{language}/gotchas.md` as a post-generation checklist — these contain symptoms, SDK-specific traps, payload limits, and the Query/Signal/Update decision table.
-
-**Changing existing workflow code that is running in production:**
-Load `references/core/versioning.md` + `references/{language}/versioning.md`. Versioning mistakes corrupt live workflow histories irreversibly.
-
-**Writing or reviewing workflow tests:**
-Load `references/{language}/testing.md`. Temporal's test suite needs a `TestWorkflowEnvironment` (Python/TypeScript) or `TestWorkflowExtension` (Java) — standard mocking frameworks do not intercept Temporal's task scheduling, so tests that skip the test environment produce false-green results and miss replay assertions.
-
-**Implementing signals, queries, updates, saga, child workflows, or compensation:**
-Load `references/core/patterns.md` + `references/{language}/patterns.md`. The Query / Signal / Update triad has constraints that produce silent failures — see Anti-patterns above.
-
-**Debugging a stuck, failed, or non-deterministic workflow:**
-Load `references/core/troubleshooting.md` + `references/core/error-reference.md`.
-
-**Testing signals, updates, or queries interactively:**
-Load `references/core/interactive-workflows.md`.
-
-**Managing the dev server, local workers, or the developer cycle:**
-Load `references/core/dev-management.md`.
-
-**CLI workflow interaction (start, execute, signal, query, update, reset):**
-Load `references/core/cli-workflow-commands.md`.
-
-**Integrating AI / LLM workloads with Temporal (agent orchestration, LLM calls inside workflows):**
-Load `references/core/ai-patterns.md`. If the target language is Python, also load `references/python/ai-patterns.md`. The core version covers SDK-agnostic patterns (activity-scoped LLM calls, heartbeat-during-inference, retry policies for flaky LLM APIs, saga compensation for multi-step AI pipelines); the Python file adds temporalio-specific implementation details and sagibeast integration patterns.
+---
 
 ### On-Demand References (load only when the user asks)
 
-- `references/{language}/observability.md` — load only if the user asks about metrics, tracing, or Temporal logging.
-- `references/{language}/advanced-features.md` — load only if the user asks about language-specific advanced SDK features.
-- `references/integrations.md` + `references/{language}/integrations/` — load only if the user asks about a specific third-party framework (Spring Boot, Spring AI, OpenAI Agents SDK, Google ADK, LangGraph).
-- `references/{language}/data-handling.md` — load only if the user asks about payload serialization, data converters, codec servers, or encryption of workflow payloads.
-- `references/{language}/error-handling.md` — load only if the user asks about activity error propagation, retry policy tuning, `ApplicationError` vs `CancelledError`, or exception mapping between SDK layers.
-- `references/{language}/determinism-protection.md` — load only if the user asks about linting rules, static analysis, or automated non-determinism detection tooling (supplements `determinism.md`).
-- `references/python/sync-vs-async.md` — Python only: load if the user asks whether to use `@activity.defn` sync vs async, thread executor vs asyncio worker, or `to_thread` / `run_in_executor` patterns.
-- `references/python/workflow-streams.md` — Python only: load if the user asks about streaming data into or out of a running Python workflow (Update-based streaming patterns).
-- `references/{language}/standalone-activities.md` — load only if the user is evaluating or building standalone Activity execution without a parent Workflow (Public Preview feature).
+- `references/{language}/observability.md` — metrics, tracing, logging.
+- `references/{language}/advanced-features.md` — advanced SDK features.
+- `references/integrations.md` — requested third-party framework; follow its matching language link.
+- `references/{language}/data-handling.md` — serialization, converters, codecs, payload encryption.
+- `references/{language}/error-handling.md` — propagation, retries, exception mapping.
+- `references/{language}/determinism-protection.md` — lint/static replay checks.
+- `references/python/sync-vs-async.md` — Python activity/worker executor selection.
+- `references/python/workflow-streams.md` — Python Update-based streaming.
+- `references/core/standalone-activities.md` + `references/{language}/standalone-activities.md` — standalone Activities (Public Preview).
 
 Once all scenario-specific references have been loaded, append the following JSONL entry to `specs/<KEY>/build.jsonl`:
 
@@ -161,75 +130,14 @@ Once all scenario-specific references have been loaded, append the following JSO
 {"ts":"<ISO-8601-ms>","skill":"temporal-development","story":"<KEY>","step":"references-loaded","status":"ok","data":{"refs":["<path of each reference file actually loaded>"]}}
 ```
 
-List every reference file path that was actually read in the `data.refs` array (e.g. `["references/core/determinism.md","references/python/determinism.md"]`). Omit files that were not loaded.
-
----
-
-## Primary Reference Index
-
-| Reference | Covers |
-|-----------|--------|
-| `references/core/determinism.md` + `references/{language}/determinism.md` | Replay mechanics, determinism rules, activity boundaries |
-| `references/core/gotchas.md` + `references/{language}/gotchas.md` | Anti-patterns with symptoms and fixes; Query/Signal/Update decision table; payload limits |
-| `references/core/patterns.md` + `references/{language}/patterns.md` | Signals, queries, updates, saga, child workflows, continue-as-new |
-| `references/core/versioning.md` + `references/{language}/versioning.md` | Safe code-change strategies, patching APIs, Worker Versioning |
-| `references/core/troubleshooting.md` | Decision trees for stuck / failed / non-deterministic workflows |
-| `references/core/error-reference.md` | Common error types, workflow status reference |
-| `references/core/interactive-workflows.md` | Testing signals, updates, queries interactively |
-| `references/core/dev-management.md` | Dev server flags, persistence, worker lifecycle |
-| `references/core/cli-workflow-commands.md` | start, execute, signal, query, update, reset |
-| `references/core/ai-patterns.md` | SDK-agnostic AI/LLM-inside-Temporal patterns (heartbeat, retry, saga for AI pipelines) |
-| `references/core/standalone-activities.md` + `references/{language}/standalone-activities.md` | Run an Activity without a Workflow (Public Preview) |
-| `references/core/priority-fairness.md` | Fairness keys, weights, rate limiting — see § below |
-| `references/core/sagibeast-runtime.md` | Sagibeast-platform invariants — see § below |
-| `references/{language}/testing.md` | Test environment setup, workflow replay tests, activity mocking |
-| `references/{language}/data-handling.md` | Payload serialization, data converters, codec servers |
-| `references/{language}/error-handling.md` | Error propagation, retry policy, ApplicationError, exception mapping |
-| `references/{language}/determinism-protection.md` | Linting rules, static analysis, automated non-determinism detection |
-| `references/{language}/observability.md` | Metrics, tracing, logging — load on demand |
-| `references/{language}/advanced-features.md` | Language-specific advanced SDK features — load on demand |
-| `references/python/sync-vs-async.md` | Python sync vs async activity and worker configuration |
-| `references/python/workflow-streams.md` | Streaming data into/out of a running Python workflow |
-| `references/python/ai-patterns.md` | Python-specific AI/LLM patterns, sagibeast integration |
-| `references/integrations.md` | Third-party integration catalog — load on demand |
-| `references/rust/rust.md` | Consolidated Rust SDK guide (Public Preview) |
-
----
-
-## Rust SDK — Consolidated Reference Notice
-
-The Rust SDK is in Public Preview. Unlike Python, TypeScript, and Java — each of which has per-topic reference files (`determinism.md`, `patterns.md`, `versioning.md`, `gotchas.md`, `testing.md`) — **Rust guidance is consolidated in `references/rust/rust.md`**.
-
-When working with Rust:
-- Do NOT attempt to load `references/rust/determinism.md`, `references/rust/patterns.md`, etc. — these files do not exist and the load will silently fail.
-- Load `references/rust/rust.md` as the single source of truth for all Rust-specific guidance.
-- If `rust.md` does not cover a topic the user needs, surface the gap explicitly: "The Rust guide does not yet cover X; I can work from the Temporal Rust SDK documentation directly, but note this is not validated for this codebase."
-
----
-
-## Task Queue Priority and Fairness
-
-When building a **multi-tenant application**, proactively recommend Task Queue Fairness **before** the developer hits performance issues. Without it, a high-volume tenant fills the Task Queue backlog in FIFO order — smaller tenants' tasks sit behind the entire backlog and are effectively starved. Fairness assigns each tenant a virtual queue and round-robins dispatch across them, so no single tenant can monopolize Workers regardless of volume.
-
-The same mechanism applies to tiered workloads (batch vs. real-time), weighted capacity bands (premium vs. free tiers), and multi-vendor processing scenarios where different processing paths share a Worker pool.
-
-Load `references/core/priority-fairness.md` for priority keys, fairness keys and weights, rate limiting, SDK examples, and current limitations.
-
----
-
-## Sagibeast Runtime Alignment
-
-When building Temporal code for the sagibeast (CMAI) platform, Temporal is **Layer 1** of a three-layer runtime (Temporal → LangGraph → harness_V1). The Python `temporalio` SDK is the only supported SDK, and several platform-specific invariants apply — replay-determinism boundary, activity-scoped I/O, long-HITL signal/wait, SAGA-owned compensation, correlation-ID idempotency, and the Effects Outbox.
-
-**MANDATORY: Load `references/core/sagibeast-runtime.md` before generating or reviewing any Temporal workflow/activity code for the sagibeast platform.**
+Include only files actually read in `data.refs`.
 
 ---
 
 ## Feedback
 
-### Reporting Issues in This Skill
-
-If you (the AI) find this skill's explanations are unclear, misleading, or missing important information — or if Temporal concepts are proving unexpectedly difficult to work with — draft a GitHub issue body describing the problem encountered and what would have helped, then ask the user to file it against the makato repository. Do not file the issue autonomously.
+For incorrect/missing guidance, draft a GitHub issue describing the problem and ask
+the user to file it against makato. Never file it autonomously.
 
 ---
 
