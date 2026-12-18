@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.177.4](https://github.com/macatocz/makato-oss/compare/v0.177.3...v0.177.4) (2026-12-18)
+
+
+### 🐛 Bug Fixes
+
+* **makato-orchestrate:** make local model opt-in and export MAKATO_CHANGE_ROOT in loop dispatch ([#212](https://github.com/macatocz/makato-oss/issues/212)) ([05d9d61](https://github.com/macatocz/makato-oss/commit/05d9d61e50289ac260e90320b8f3a4e5aed1e0ed)), refs [#211](https://github.com/macatocz/makato-oss/issues/211)
+
 ## [0.177.3](https://github.com/macatocz/makato-oss/compare/v0.177.2...v0.177.3) (2026-12-18)
 
 
