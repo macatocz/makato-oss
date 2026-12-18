@@ -277,6 +277,9 @@ failure reproduced on the frozen baseline; targeted launcher and review guardrai
 passed. Root structure passed in both disposable checkouts; an unrelated local `.clinerules/`
 directory was left intact.
 
+The PR is based on `main` after it gained a worktree-local, single-test canary.
+That implementation is preserved; canary success does not replace baseline or final-gate proof.
+
 ## Measurement and rollout
 
 Collect **paired baseline/candidate runs** on frozen repo snapshots and requests, with the same

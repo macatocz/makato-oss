@@ -167,3 +167,4 @@ the cap; the next edge finalizes instead of invoking `act` again. The parsed
 - For tests, load `references/testing.md` from the skill root. Use scripted feedback,
   isolated `thread_id` values, `InMemorySaver`, and fake LLM responses; never call
   OpenAI or block on stdin in unit/CI tests.
+

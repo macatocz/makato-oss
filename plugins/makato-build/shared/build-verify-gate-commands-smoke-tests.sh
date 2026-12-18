@@ -22,9 +22,9 @@
 # T9 — build-verify SKILL.md Gate 6 Step 8b references runtime_cmd_source field
 # T10 — build-verify SKILL.md Step 1 references reading plan for the runtime command
 # T11 — gate-scout separates the executable coverage command from its threshold
-# T12 — gate-scout's example coverage command contains no human-readable suffix
+# T12 — gate-scout's example coverage command uses the declared runner without metadata
 #
-# All assertions are grep-based doc-contract checks.
+# Assertions check the documented contract, without executing example commands.
 # No mutation, no network.
 
 set -u
@@ -137,11 +137,23 @@ fi
 
 # ---- T12: example coverage command is executable-only ------------------------
 echo "T12: gate-scout example coverage command is executable-only"
-if grep -qF '"coverage": "uv run coverage run -m pytest && uv run coverage report",' "$GATE_SCOUT_MD" && \
-   ! grep -qF '"coverage": "uv run pytest --cov=src/brain --cov=src/body --cov=src/shared — threshold:' "$GATE_SCOUT_MD"; then
-  _pass "gate-scout example coverage command has no threshold suffix"
+if python3 - "$GATE_SCOUT_MD" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+example = text.split("### Success\n\n```json\n", 1)[1].split("\n```", 1)[0]
+data = json.loads(example)["data"]
+prefix = data["python_runner_prefix"]
+expected = f"{prefix} coverage run -m pytest && {prefix} coverage report"
+if not prefix or data["coverage"] != expected:
+    sys.exit("coverage must use the declared runner for collection and reporting, without metadata")
+PY
+then
+  _pass "gate-scout coverage example uses the declared runner and has no threshold suffix"
 else
-  _fail "gate-scout example coverage command still contains metadata"
+  _fail "gate-scout coverage example violates the executable command contract"
 fi
 echo
 if (( FAIL == 0 )); then
