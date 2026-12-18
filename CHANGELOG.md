@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.177.3](https://github.com/macatocz/makato-oss/compare/v0.177.2...v0.177.3) (2026-12-18)
+
+
+### ⚡ Performance
+
+* reduce prompt overhead across Makato ([#206](https://github.com/macatocz/makato-oss/issues/206)) ([4f2d45c](https://github.com/macatocz/makato-oss/commit/4f2d45c328597917d9a4318fe610162ac51b7926))
+
 ## [0.177.2](https://github.com/macatocz/makato-oss/compare/v0.177.1...v0.177.2) (2026-12-15)
 
 
