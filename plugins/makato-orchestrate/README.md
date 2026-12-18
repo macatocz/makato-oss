@@ -440,8 +440,9 @@ External prerequisites:
 - A coding-agent harness binary available as `$MAKATO_HARNESS_BIN` (default: `omp`) —
   `MAKATO_HARNESS_MODE=claude` opts into Claude Code compatibility instead; see § _Provider profiles
   and harness selection_ above
-- A model profile installed for the active `$MAKATO_MODEL_PROFILE` (default `qwen-vllm`) via
-  `scripts/select-model-profile.sh`, with its credential set if it declares one (only `openai` does)
+- Optional: a model profile installed via `scripts/select-model-profile.sh` when `$MAKATO_MODEL_PROFILE`
+  is set (unset by default — dispatches use the harness's configured provider), with its credential
+  set if it declares one (only `openai` does)
 - Consumer repo .claude/settings.json wired with check-halt.sh (PreToolUse/Bash hook — required, see
   kill-switch SKILL.md § Lever 1 for the exact JSON block) and session-status.sh (SessionStart)
   hooks

@@ -20,6 +20,8 @@
 #          as in-flight, confirming loop advancement.
 #   T_CD7: OMP reshape publishes only after successful decomposition.
 #   T_CD8: explicit Claude reshape never launches the OMP runner.
+#   T_CD9: plugin-cache layout exports MAKATO_CHANGE_ROOT; the open-model
+#          endpoint is opt-in, preflighted, and forwarded only when set (#211).
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -351,6 +353,72 @@ T_CD8_CALL_COUNT="$(grep -c '^CALL$' "$T_CD8_CAPTURE" || true)"
 [[ ! -s "$T_CD8_RUNNER_CAPTURE" ]] \
   || fail "T_CD8: explicit Claude mode unexpectedly launched the OMP skill runner"
 echo "  ✓ T_CD8: explicit Claude reshape dispatch stays on the adapter"
+
+# ---------------------------------------------------------------------------
+echo "=== T_CD9: plugin-cache install exports MAKATO_CHANGE_ROOT; open-model endpoint is opt-in (#211) ==="
+# ---------------------------------------------------------------------------
+T_CD9_DIR="$SANDBOX_DIR/t_cd9"
+T_CD9_CACHE="$T_CD9_DIR/cache"
+T_CD9_TARGET="$T_CD9_DIR/target"
+mkdir -p "$T_CD9_CACHE" "$T_CD9_TARGET/specs"
+git -C "$T_CD9_TARGET" init -q
+for _t_cd9_plugin in "$REPO_ROOT"/plugins/makato-*/; do
+  _t_cd9_plugin="${_t_cd9_plugin%/}"
+  ln -s "$_t_cd9_plugin" "$T_CD9_CACHE/makato-suite___$(basename "$_t_cd9_plugin")___0.0.0"
+done
+T_CD9_LOOP="$T_CD9_CACHE/makato-suite___makato-orchestrate___0.0.0/scripts/loop.sh"
+export T_CD9_CAPTURE="$T_CD9_DIR/harness-env.txt"
+T_CD9_STUB="$T_CD9_DIR/stub-harness.sh"
+cat >"$T_CD9_STUB" <<'STUBEOF'
+#!/usr/bin/env bash
+printf 'CALL CHANGE_ROOT=%s BASE_URL=%s\n' "${MAKATO_CHANGE_ROOT:-}" "${ANTHROPIC_BASE_URL-<unset>}" >>"$T_CD9_CAPTURE"
+STUBEOF
+chmod +x "$T_CD9_STUB"
+
+run_t_cd9_dispatch() {
+  local issue="$1" endpoint="$2" rc=0
+  printf '*Feature slug: `%s-cache-change` — produced by to-issues v3.x.*\n' "$issue" >"$T_CD9_DIR/body.txt"
+  rm -f "$STATE_DIR/loop-status.json"
+  : >"$T_CD9_CAPTURE"
+  (
+    unset MAKATO_ORCHESTRATE_ROOT MAKATO_BUILD_ROOT MAKATO_PLAN_ROOT MAKATO_CHANGE_ROOT \
+      ANTHROPIC_BASE_URL MAKATO_OPEN_ENDPOINT_URL
+    [[ -n "$endpoint" ]] && export MAKATO_OPEN_ENDPOINT_URL="$endpoint"
+    export MAKATO_TARGET_REPO_ROOT="$T_CD9_TARGET"
+    export SPECS_DIR="$T_CD9_TARGET/specs"
+    export MAKATO_LOOP_ISSUE_BODY_OVERRIDE="$T_CD9_DIR/body.txt"
+    export MAKATO_LOOP_ISSUE_TYPE_OVERRIDE="type:change"
+    export MAKATO_HARNESS_BIN="$T_CD9_STUB"
+    "$T_CD9_LOOP" dispatch "$issue"
+  ) >/dev/null 2>&1 || rc=$?
+  return "$rc"
+}
+
+run_t_cd9_dispatch 49 "" || fail "T_CD9: default dispatch from a plugin-cache layout failed"
+grep -Fxq "CALL CHANGE_ROOT=$T_CD9_CACHE/makato-suite___makato-change___0.0.0 BASE_URL=<unset>" "$T_CD9_CAPTURE" \
+  || fail "T_CD9: expected cached makato-change root and no ANTHROPIC_BASE_URL; got: $(cat "$T_CD9_CAPTURE")"
+
+# A just-released ephemeral port: nothing listens there until the server below starts.
+T_CD9_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+T_CD9_ENDPOINT="http://127.0.0.1:$T_CD9_PORT/v1"
+if run_t_cd9_dispatch 50 "$T_CD9_ENDPOINT"; then
+  fail "T_CD9: dispatch must stop when the opted-in endpoint is unreachable"
+fi
+[[ ! -s "$T_CD9_CAPTURE" ]] || fail "T_CD9: harness launched despite an unreachable endpoint"
+
+python3 -m http.server "$T_CD9_PORT" --bind 127.0.0.1 --directory "$T_CD9_DIR" >/dev/null 2>&1 &
+T_CD9_SERVER=$!
+for _ in $(seq 50); do
+  curl -s -o /dev/null "http://127.0.0.1:$T_CD9_PORT/" && break
+  sleep 0.1
+done
+t_cd9_rc=0
+run_t_cd9_dispatch 51 "$T_CD9_ENDPOINT" || t_cd9_rc=$?
+kill "$T_CD9_SERVER" 2>/dev/null || true
+[[ "$t_cd9_rc" -eq 0 ]] || fail "T_CD9: dispatch with a reachable endpoint failed; rc=$t_cd9_rc"
+grep -Fq "BASE_URL=$T_CD9_ENDPOINT" "$T_CD9_CAPTURE" \
+  || fail "T_CD9: opted-in endpoint not forwarded as ANTHROPIC_BASE_URL; got: $(cat "$T_CD9_CAPTURE")"
+echo "  ✓ T_CD9: cache install resolves makato-change; endpoint unset → no base URL, set → checked and forwarded"
 
 # ---------------------------------------------------------------------------
 echo
