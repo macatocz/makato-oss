@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- An OMP extension (`omp/repair-symlinks.mjs`) restores the relative `shared/` links that
+  OMP's install copy rewrites as absolute links into the marketplace clone or local checkout.
+
 ### Changed
 
 - Existing-design UX passes share scoped preparation instead of requiring a full

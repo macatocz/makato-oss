@@ -3,6 +3,11 @@
 
 ## [Unreleased]
 
+### Fixed — OMP installs keep skill `shared/` symlinks inside the plugin
+
+- An OMP extension (`omp/repair-symlinks.mjs`) restores the relative skill `shared/` links that
+  OMP's install copy rewrites as absolute links into the marketplace clone or local checkout.
+
 ### Changed — route subagents through shared model roles
 
 - Removed `modelRole:` from agent frontmatter; no harness read it. Each agent now

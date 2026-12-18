@@ -31,7 +31,7 @@ Do not leave placeholders — every section must be concrete and specific to thi
 ## Skill Authoring
 
 - Self-contained: all references/templates inside the skill directory
-- No `../` paths in skill files. To share content across skills, add a `shared/` symlink at the skill root pointing to the plugin's `shared/` directory (Claude Code preserves within-plugin symlinks in the install cache).
+- No `../` paths in skill files. To share content across skills, add a `shared/` symlink at the skill root pointing to the plugin's `shared/` directory (Claude Code preserves within-plugin symlinks in the install cache; OMP installs need the plugin's `package.json` + `omp/repair-symlinks.mjs`, copied from `makato-ux`).
 - References loaded at point of use, not front-loaded
 - Frontmatter required: name, description, version
 

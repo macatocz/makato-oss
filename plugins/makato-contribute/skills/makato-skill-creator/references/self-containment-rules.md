@@ -41,7 +41,7 @@ Duplication is preferred over hidden dependencies.
 
 ## Validation
 
-The `check-self-contained.sh` script scans for `../` patterns in skill files. Any path escaping the skill directory is rejected. To share files across skills inside a plugin, create a symlink at the skill root (e.g., `skills/<name>/shared` → `../../shared`); skill files then reference `shared/<file>` without any `../`. Symlinks resolving within the plugin's own directory are preserved by Claude Code's plugin cache.
+The `check-self-contained.sh` script scans for `../` patterns in skill files. Any path escaping the skill directory is rejected. To share files across skills inside a plugin, create a symlink at the skill root (e.g., `skills/<name>/shared` → `../../shared`); skill files then reference `shared/<file>` without any `../`. Symlinks resolving within the plugin's own directory are preserved by Claude Code's plugin cache. OMP rewrites them as absolute links into the install source, so a plugin's first symlink also needs its `package.json` and `omp/repair-symlinks.mjs` (copy both from `makato-ux`); `tests/test_omp_symlink_repair.py` enforces this.
 
 ```bash
 ./scripts/check-self-contained.sh plugins/<plugin>/skills/<skill>
