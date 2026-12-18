@@ -20,8 +20,13 @@ LEDGER_DIR="$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)/makato-revie
 STATE="$LEDGER_DIR/<key>.json"
 RUNTIME_STATE="$LEDGER_DIR/<key>/runtime.json"
 python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" init \
-  --state "$STATE" --story "$KEY" --review-base "$REVIEW_BASE"
+  --state "$STATE" --story "$KEY" --review-base "$REVIEW_BASE" --reviewer-model "$REVIEWER_MODEL"
 ```
+
+`init` pins the reviewer model; a resume with another model fails. Every save writes
+`<key>.review-status.md` beside the ledger with the next action, what it requires, rounds, open
+blockers, carry-over, and owner decisions. Resume from it; the JSON ledger stays the only
+authority.
 
 The runtime checkpoint is separate from the finding ledger. Use the canonical runtime helper and
 `run-skill.py` wrapper described in `AUTONOMOUS-MODE.md`; never write orchestration state from a
@@ -37,7 +42,7 @@ The ledger freezes `contract_root`, `orchestrate_root`, and
 every runtime attempt stores the same triple. These physical invocation identities are immutable.
 Every state-using command revalidates the executing build installation and both live bindings.
 All three fields are null in an unbound ledger. Generic no-contract state operations, including
-gate/merge, repaired, background, operational-log, checkpoint publication and receipt validation,
+gate/merge, repaired, operational-log, checkpoint publication and receipt validation,
 remain legal while unbound, but authorize neither durable execution nor final certification.
 First actual durable gate/merge requires explicit `--contract-root` and `--orchestrate-root` and
 the full canonical closure; no closure check applies when `contract_paths` is absent and no
@@ -108,19 +113,25 @@ python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" gate "${GATE_ARGS[@]}" \
   --event initial --fingerprint "$INPUT_FINGERPRINT" "${AC_GATE_ARGS[@]}"
 ```
 
+`review_loop.py step` (SKILL.md Step 4) chooses the scope and materializes the pass checkout.
 Merge the complete reviewer batch with the same frozen roots and path coverage before persisting
-its full R1 as gate evidence. `PASS_SCOPE` is `full`, `delta`, `final-full`, or `background-full`;
-use the ledger-authorized pass/round, immutable snapshot, and actual R1 file array:
+its full R1 as gate evidence. `PASS_SCOPE` is `full`, `delta`, or `final-full`; use the
+step-returned pass, immutable snapshot, and actual R1 file array. `--worktree` lets the merge
+measure the repaired lines that decide carry-over:
 
 ```bash
 python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" merge \
   --state "$STATE" --pass "$PASS_NUMBER" --scope "$PASS_SCOPE" --after-round "$AFTER_ROUND" \
-  --snapshot "$PASS_SNAPSHOT" --fingerprint "$INPUT_FINGERPRINT" \
+  --snapshot "$PASS_SNAPSHOT" --fingerprint "$INPUT_FINGERPRINT" --worktree "$WORKTREE_PATH" \
   --evidence-root "$REPO_ROOT" --contract-root "$MAKATO_BUILD_ROOT" \
   --orchestrate-root "$MAKATO_ORCHESTRATE_ROOT" \
   "${CONTEXT_ARGS[@]}" "${CONTRACT_ARGS[@]}" "${AC_GATE_ARGS[@]}" \
   "${R1_FILES[@]}" >"$MERGED_R1"
 ```
+
+The merge demotes a CRITICAL/MAJOR finding without a valid `blocks_because` to SUGGESTION
+(`data.demoted[]`) and carries a new MAJOR outside every repaired hunk (±3 lines) since the first
+full pass over to `data.carry_over[]`. Carried findings stay in the ledger but never block.
 
 Then record the review transition:
 
@@ -137,18 +148,20 @@ persists a reason and history for every transition; a clean-looking R1 alone is 
 
 ### Independent confirmation and repair authorization
 
-Every currently raised blocking constituent in the latest ordinary pass's `constituent_ids` is
+Every currently raised CRITICAL constituent in the latest ordinary pass's `constituent_ids` is
 verified in one batched, read-only `diff-reviewer` confirmation dispatch against the same immutable
-snapshot and fingerprint. Historical repaired constituents not re-raised wait for independent
-`certify` closure; never relabel a real repaired bug as a false positive to advance confirmation.
+snapshot and fingerprint; MAJOR constituents go to repair on the reviewer's evidence. Historical
+repaired constituents not re-raised wait for independent `certify` closure; never relabel a real
+repaired bug as a false positive to advance confirmation.
 Store one disposition per `finding_id` and `constituent_id`: `confirmed`, `rejected`, or
 `uncertain`, with reachability, impact, introduction status, exact citations, and `repair_scope`
 (`local`, `architectural`, `cross-boundary`, or `unknown`). Uncertain/missing evidence blocks.
 Rejected constituents remain in the raw history and map to `false_positive`; no majority vote
-suppresses findings. A local repair is authorized only if all currently raised blocking constituents
-are independently confirmed `local`. Architectural, cross-boundary, or unknown scope requires a
-short plan and independent `repair-plan` review; a second unsuccessful return of the same invariant
-also requires redesign. Severity alone never selects planning.
+suppresses findings. A local repair is authorized only if every current blocker's scope (the
+confirmation's, else the reviewer's estimate) is `local`. Architectural, cross-boundary, or unknown
+scope, the first recurrence of an invariant, or five or more open blockers in one file requires a
+short plan and independent `repair-plan` review. A second recurrence, the soft cap, and the hard cap
+block for one owner decision (`decide`, SKILL.md Step 5). Severity alone never selects planning.
 
 After a complete confirmation batch, persist it with `gate --event confirm` and follow the returned
 action. To reserve a bounded repair, call this **before** coder/manual edits, with no
@@ -165,7 +178,17 @@ identity from R1 `data.coder_id`; never invent, rename, or reuse another agent's
 
 ```bash
 python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" repaired --state "$STATE" \
-  --round "$REPAIR_ATTEMPT_ROUND" --ids "$CLAIMED_IDS" --coder-id "$CODER_ID"
+  --round "$REPAIR_ATTEMPT_ROUND" --ids "$CLAIMED_IDS" --coder-id "$CODER_ID" \
+  --worktree "$WORKTREE_PATH"
+```
+
+With `--worktree`, a local repair that adds more than two non-test files or edits files outside
+the finding sites and their direct callers or callees is refused. Revert the extra edits, or claim
+with `--redesign-plan PLAN.json` naming an independently approved plan; the attempt is then
+recorded as a redesign:
+
+```json
+{ "reviewer_id": "<plan reviewer, never the coder>", "independent": true, "approved": true, "plan": "<summary>" }
 ```
 
 The claim does not approve the repair; the gate requests a fresh review. For redesign, obtain a
@@ -177,8 +200,8 @@ python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" gate "${GATE_ARGS[@]}" \
   --event redesign --fingerprint "$INPUT_FINGERPRINT"
 ```
 
-When the gate requests closure, run a fresh final-full review on the current fingerprint and submit
-exhaustive independent dispositions for each blocking constituent:
+When the gate requires `closure`, submit exhaustive independent dispositions for each open blocking
+constituent; carried findings need none:
 
 ```json
 {
@@ -203,11 +226,12 @@ reviewer identity and evidence from the independent current-tree check.
 ## Immutable scope, lens sampling, and no-change completion
 
 Normalize mechanical edits before freezing a review tree. Materialize the immutable snapshot with
-`review_scope.py`; every reviewer, independent confirmation, and any independent smoke check that
-runs in parallel reads the exact same snapshot. No writer may edit it. Do not start a repair while
-read-only reviewers are still reading the live tree; either wait for their batch or isolate their
-snapshot and writer ownership. Final-full always reviews the complete current branch and every AC.
-Delta, background, or checkpoint evidence cannot replace it.
+`review_loop.py step`; every reviewer, independent confirmation, and any independent smoke check
+that runs in parallel reads the exact same snapshot. No writer may edit it. Do not start a repair
+while read-only reviewers are still reading the live tree; either wait for their batch or isolate
+their snapshot and writer ownership. Certification needs a clean full-rank pass of the complete
+current branch and every AC, or a delta of everything changed since one (`changed_since`). Repair
+deltas and checkpoint evidence cannot replace it.
 
 Every snapshot producer captures the complete raw tracked/untracked working tree, including
 Git-clean committed files, staged deletions, executable modes and symlinks. Materialization uses
@@ -238,7 +262,7 @@ python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" lenses \
 Risk-sample duplication is OFF by default. Absent/unbound/invalid state or unresolved bindings keeps
 it OFF with `sampling_warning`; explicit root flags must match the validated bindings. A released
 `review-eval-v2` artifact may enable two samples only for error-handling and state/concurrency on the
-initial full pass and first re-review. Pass
+initial full pass. Pass
 `--qualification PATH --config-fingerprint SHA256 --model PINNED --settings JSON` with
 `--profile deep`. The helper rederives current model/settings and canonical kind/mode/byte inventory
 at both exact bound roots and verifies the manifest/run/recovery artifact hashes and recomputed
@@ -246,9 +270,9 @@ quality/performance/holdout/recovery gates;
 report booleans or a claimed fingerprint are not sufficient. The experiment must show marginal
 confirmed detections beyond baseline and lower whole-workflow time/tokens. Configuration identity is
 distinct from the live source/context `input_fingerprint`. `--mode off` never duplicates; sampling
-never replaces confirmation or final-full.
+never replaces confirmation or certification.
 
-After the fresh successful final-full pass, run the mechanical check again and compute before/after
+After the certifying pass, run the mechanical check again and compute before/after
 snapshots and fingerprints. Completion evidence is exactly the live input fingerprint plus a
 no-change mechanical record:
 
@@ -265,7 +289,7 @@ no-change mechanical record:
 ```
 
 Only identical snapshot IDs and fingerprints establish `no_change:true`. Then call
-`gate --event complete` with that evidence and `AC_GATE_ARGS`. The gate reads the final-full pass,
+`gate --event complete` with that evidence and `AC_GATE_ARGS`. The gate reads the certifying pass,
 all AC verdicts/citations, and constituent closures from the ledger. Missing/unknown evidence never
 completes.
 

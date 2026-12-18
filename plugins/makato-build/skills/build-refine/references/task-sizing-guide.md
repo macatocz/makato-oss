@@ -9,6 +9,8 @@ gates after implementation.
 **Target task count**: 2–6 tasks per story.
 - Fewer than 2: the story may need only one focused change; that is fine.
 - More than 6: the story is likely too large. Flag it and ask the user to split.
+- The whole story predicts more than ~80 changed files or ~15k added lines: it is too large to
+  review as one change. Flag it and ask the user to split, regardless of the task count.
 
 ## Per-Task Budget (one coder dispatch)
 

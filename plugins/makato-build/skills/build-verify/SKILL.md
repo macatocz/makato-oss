@@ -10,7 +10,7 @@ description: >-
   PO-agent) or interactive. Use after review, before push-to-git. Triggers:
   verify, quality-gate, all-gates, build-pass, tests-pass, lint-clean,
   coverage-check, gate-pipeline, run-verify.
-version: "1.17.0"
+version: "1.18.0"
 argument-hint: "[work-item-key]"
 allowed-tools: [Bash, Read]
 ---
@@ -354,19 +354,15 @@ For each repair round:
    ```bash
    python3 "$MAKATO_BUILD_ROOT/shared/review_scope.py" delta --worktree "$WORKTREE_PATH" \
      --review-base "$REVIEW_BASE" --snapshot "$PRE_REPAIR_SNAPSHOT"
-   python3 "$MAKATO_BUILD_ROOT/shared/review_scope.py" decide --event repaired \
-     --last-scope full --full-since-repair true --repair-rounds "$repair_rounds" \
-     --scope-ratio <scope_ratio from the delta output>
    ```
 
-   Supply the `delta` JSON as `REPAIR_DELTA`, `REVIEW_SCOPE` equal to the
-   decision's `next` (`delta`, or `full` when the repair plus its neighbours
-   already cover most of the change or `MAKATO_REVIEW_SCOPE=full`), the current
-   `WORKTREE_PATH`, `REPO_ROOT`, `REVIEW_BASE`, and prior relevant findings. Omit
-   `PRIOR_AC_VERDICTS`; build-review already owns the AC verdicts. If either helper
-   fails, dispatch with `REVIEW_SCOPE: full`. Retain any new CRITICAL/MAJOR
-   findings as `REVIEW_FINDINGS` for the next round. Coder success is not a
-   review or gate pass.
+   Supply the `delta` JSON as `REPAIR_DELTA`, `REVIEW_SCOPE: delta` (or `full`
+   when `MAKATO_REVIEW_SCOPE=full`), the current `WORKTREE_PATH`, `REPO_ROOT`,
+   `REVIEW_BASE`, and prior relevant findings. Omit `PRIOR_AC_VERDICTS`;
+   build-review already owns the AC verdicts. If the helper fails, dispatch with
+   `REVIEW_SCOPE: full`. Retain any new CRITICAL/MAJOR findings that name a
+   `blocks_because` basis as `REVIEW_FINDINGS` for the next round. Coder success
+   is not a review or gate pass.
 4. Re-run gates under the existing scope rule: if production code changed,
    start at BUILD and run applicable gates forward; if changes are test-only,
    test-data, or config-only, start at the first affected gate and run applicable

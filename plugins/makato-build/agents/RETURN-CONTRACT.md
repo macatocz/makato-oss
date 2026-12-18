@@ -136,9 +136,10 @@ fixes the invariant on every site.
 - A finding that no longer reproduces on the current tree is listed in `repaired_findings` with
   `root_cause:"already resolved: <how>"` and a `verification` command that proves it.
 - `REPAIR_PHASE: plan` (default `apply`) is allowed only after the persisted gate selects redesign
-  for architectural, cross-boundary, or unknown repair scope, or a second unsuccessful return of the
-  same invariant. CRITICAL severity alone never triggers planning. The plan makes no edits, writes
-  no tests, and runs no tests. R1 `status:"success"`, `files_changed` and `tests_written` are `[]`,
+  for architectural, cross-boundary, or unknown repair scope, the first recurrence of the same
+  invariant, or five or more open blockers in one file. CRITICAL severity alone never triggers
+  planning. The plan makes no edits, writes no tests, and runs no tests. R1 `status:"success"`,
+  `files_changed` and `tests_written` are `[]`,
   and
 
   ```text
@@ -177,6 +178,8 @@ nesting another CI coordinator.
   envelopes retain the sum of reviewer tool counts and bounded error summaries; full findings and
   raw evidence remain unabridged in the ledger.
 - `errors[]` contains every blocking CRITICAL/MAJOR finding or concrete protocol/coverage gap.
+- Every CRITICAL/MAJOR names `blocks_because: {kind: ac|constraint|repro, ref}`; the merge demotes
+  one without a valid basis to SUGGESTION and reports it in `data.demoted[]`.
 - Ordinary `data` includes `pass_number`, `pass_kind`, actual `review_scope`
   (`full|delta|checkpoint`), actual unique native `reviewer_id`, exact `input_fingerprint`, severity
   counts, `files_reviewed`, one `file_citations[]` per reviewed scoped file, `findings[]`, and
@@ -210,17 +213,18 @@ nesting another CI coordinator.
 - `REVIEW_MODE: repair-plan` judges the coder plan, not the diff:
   `data:{"review_mode":"repair-plan","plan_verdicts":[{"id","verdict":"approve|revise", "required_changes":["<…>"]}],"critical_count":0,"major_count":0,"findings":[]}`,
   with no citations or `ac_verdicts`. The persisted gate must select
-  architectural/cross-boundary/unknown redesign or a second unsuccessful return; severity alone
-  never selects it. Success requires every plan to be approved.
+  architectural/cross-boundary/unknown, recurrence, or hotspot redesign; severity alone never
+  selects it. Success requires every plan to be approved.
 
 ### `build-review` (skill, owns the repair loop)
 
 - Normal `success` requires a non-empty authoritative expected-AC set and the complete canonical
-  contract-path closure, fresh complete final-full review of the current branch and every AC, zero
-  CRITICAL/MAJOR blockers, independent closure of every blocker constituent, and a successful
-  no-change `gate --event complete`, followed by successful ledger-owned `publish-audit`.
-  Every `verified:true` AC has code and test citations. A clean delta, coder success, or mechanical
-  change is not completion.
+  contract-path closure, a clean full-rank review of the current branch and every AC (or a delta of
+  everything changed since one), zero open CRITICAL/MAJOR blockers, independent closure of every
+  blocker constituent, and a successful no-change `gate --event complete`, followed by successful
+  ledger-owned `publish-audit`. Every `verified:true` AC has code and test citations. A clean
+  repair delta, coder success, or mechanical change is not completion. Carried-over MAJOR findings
+  and scope proposals are reported in `data.carry_over[]` and `data.scope_proposals[]`.
 - Contract version 3 uses ledger version 3, runtime version 2 (`review-runtime.v2`),
   `review-input-fingerprint-v2`, and `review-eval-configuration-v2`; the R1 envelope stays `"r1"`.
   Consume `review_loop.py contract-paths` as its exact JSON array in canonical tuple order, not a
@@ -246,7 +250,7 @@ nesting another CI coordinator.
   an explicitly authorized new ledger.
 - `publish-audit --state PATH --worktree PATH --review-base REF` derives the canonical audit from
   the bound evidence root (fallback worktree); callers supply no audit path, fingerprint, rows,
-  receipt, or success flag. It transports the persisted independent final-full AC verdicts verbatim
+  receipt, or success flag. It transports the certifying pass's persisted AC verdicts verbatim
   and generates session statistics; checkpoints publish only a session row. Never perform a raw
   post-certificate success append or broadly exclude/untrack audits.
   The canonical audit must have exactly one hardlink; reject aliases before append, including

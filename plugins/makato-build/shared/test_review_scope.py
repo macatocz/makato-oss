@@ -181,11 +181,26 @@ class RepairDeltaTests(unittest.TestCase):
         self.assertIn("docs/inner-loop.md", delta["scope_files"])
         self.assertNotIn("docs/other.md", delta["scope_files"])
 
-    def test_scope_ratio_uses_the_whole_branch_change_as_denominator(self) -> None:
+    def test_upstream_only_paths_leave_the_delta_but_branch_reverts_stay(self) -> None:
         pre = review_scope.snapshot(str(self.repo))
         _write(self.repo, "src/pkg/unrelated.py", "VALUE = 2\n")
+        _write(self.repo, "src/pkg/evidence.py", "def f():\n    return 1\n")
+        (self.repo / "src/pkg/freeze.py").unlink()
 
-        self.assertEqual(self.delta(pre)["scope_ratio"], round(1 / 5, 3))
+        delta = review_scope.build_delta(str(self.repo), self.base, pre, upstream=["src/pkg/evidence.py"])
+
+        self.assertEqual({item["path"] for item in delta["files"]}, {"src/pkg/unrelated.py", "src/pkg/freeze.py"})
+
+    def test_changed_lines_are_post_image_hunks_and_added_files_are_whole(self) -> None:
+        _write(self.repo, "src/pkg/lines.py", "".join(f"L{number}\n" for number in range(1, 21)))
+        pre = review_scope.snapshot(str(self.repo))
+        _write(self.repo, "src/pkg/lines.py", "".join("changed\n" if number in (5, 6) else f"L{number}\n" for number in range(1, 21) if number != 15))
+        _write(self.repo, "src/pkg/added.py", "NEW = 1\n")
+
+        changed = review_scope.changed_lines(str(self.repo), pre, review_scope.snapshot(str(self.repo)))
+
+        self.assertEqual(changed["src/pkg/lines.py"], [(5, 6), (14, 14)])
+        self.assertEqual(changed["src/pkg/added.py"], [(1, sys.maxsize)])
 
     def test_related_file_limit_reports_truncation_and_prioritizes_test_pairs(self) -> None:
         for number in range(4):

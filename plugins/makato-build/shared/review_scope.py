@@ -11,9 +11,8 @@ touched):
                  plus the changed files that import them or test them
     decide       the scope state machine: which review (full / delta / final-full /
                  done) comes next
-    materialize  check a snapshot out into a detached linked worktree, so a
-                 background reviewer reads a frozen tree while the repair edits
-                 the live one
+    materialize  check a snapshot out into a detached linked worktree, so the
+                 reviewer of a pass reads its frozen tree
     release      remove a materialized checkout again
 
 Delta review is a cost control, not a coverage waiver: it cannot see a defect that
@@ -36,7 +35,6 @@ from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 SCOPE_MODES = ("delta", "full")
-FULL_SCOPE_RATIO = 0.6
 DEFAULT_MAX_RELATED = 25
 MAX_TEXT_BYTES = 2_000_000
 GENERIC_STEMS = frozenset({"index", "main", "types", "utils", "config", "constants", "mod", "lib"})
@@ -444,6 +442,22 @@ def snapshot_delta(worktree: str, pre: str, post: str) -> list[dict[str, str]]:
     return [{"status": tokens[i], "path": tokens[i + 1]} for i in range(0, len(tokens) - 1, 2)]
 
 
+_HUNK = re.compile(rb"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def changed_lines(worktree: str, pre: str, post: str) -> dict[str, list[tuple[int, int]]]:
+    """Post-image line ranges that differ between two snapshots; a pure deletion marks its position."""
+    result: dict[str, list[tuple[int, int]]] = {}
+    for item in snapshot_delta(worktree, pre, post):
+        if item["status"] == "D":
+            continue
+        hunks = [] if item["status"] == "A" else _HUNK.findall(_git(worktree, "diff", "--no-ext-diff", "--no-color", "-U0", pre, post, "--", item["path"]))
+        ranges = [(max(int(start), 1), int(start) + max(int(count or b"1"), 1) - 1) for start, count in hunks]
+        # Added, binary and type-changed files have no line hunks: the whole file is the change.
+        result[item["path"]] = ranges or [(1, sys.maxsize)]
+    return result
+
+
 def materialize(worktree: str, snapshot_tree: str, path: str) -> dict[str, str]:
     """Populate a detached consumer with raw blobs, never checkout transforms."""
     if os.path.lexists(path):
@@ -578,14 +592,16 @@ def related_files(worktree: str, delta_paths: list[str], candidates: list[str], 
     return ordered[:max_related], len(ordered) > max_related
 
 
-def build_delta(worktree: str, review_base: str, pre: str, max_related: int = DEFAULT_MAX_RELATED) -> dict[str, object]:
+def build_delta(worktree: str, review_base: str, pre: str, max_related: int = DEFAULT_MAX_RELATED, upstream: Iterable[str] = ()) -> dict[str, object]:
     post = snapshot(worktree)
-    files = snapshot_delta(worktree, pre, post)
     changed = changed_files(worktree, review_base)
+    branch = set(changed)
+    outside = set(upstream) - branch
+    # Paths changed only by an absorbed upstream base move are not repair changes.
+    files = [item for item in snapshot_delta(worktree, pre, post) if item["path"] not in outside]
     delta_paths = [item["path"] for item in files]
     related, truncated = related_files(worktree, [item["path"] for item in files if item["status"] != "D"], changed, max_related)
-    scope_files = sorted(set(changed)) if truncated else sorted(set(delta_paths) | {item["path"] for item in related})
-    total = len(changed)
+    scope_files = sorted(branch) if truncated else sorted(set(delta_paths) | {item["path"] for item in related})
     return {
         "pre_snapshot": pre,
         "post_snapshot": post,
@@ -593,8 +609,7 @@ def build_delta(worktree: str, review_base: str, pre: str, max_related: int = DE
         "related": related,
         "related_truncated": truncated,
         "scope_files": scope_files,
-        "changed_files_total": total,
-        "scope_ratio": round(len(scope_files) / total, 3) if total else 1.0,
+        "changed_files_total": len(changed),
         "empty": not files,
     }
 
@@ -679,7 +694,7 @@ def resolve_mode(raw: str | None) -> tuple[str, str | None]:
     return "delta", f"invalid MAKATO_REVIEW_SCOPE {raw!r}; using delta"
 
 
-def decide(event: str, mode: str, last_scope: str, full_since_repair: bool, repair_rounds: int, scope_ratio: float | None) -> dict[str, object]:
+def decide(event: str, mode: str, last_scope: str, full_since_repair: bool, repair_rounds: int) -> dict[str, object]:
     """Next review scope. ``full_since_repair``: a full-scope pass already ran after the first repair."""
 
     def result(scope: str, reason: str) -> dict[str, object]:
@@ -688,19 +703,12 @@ def decide(event: str, mode: str, last_scope: str, full_since_repair: bool, repa
 
     if event == "start":
         return result("full", "first pass reviews the whole change")
-    if event == "background-full":
-        if mode == "full":
-            return {"next": "none", "reason": "legacy full mode", "full_since_repair": full_since_repair}
-        if repair_rounds < 2:
-            raise ScopeError("background-full needs repair_rounds >= 2")
-        return {"next": "none", "reason": "a background full pass covered the tree after an earlier repair", "full_since_repair": True}
     if mode == "full":
         return result("done", "legacy full mode: clean pass") if event == "clean" else result("full", "legacy full mode: every pass is full")
     if event == "mechanical":
         return result("delta", "mechanical changes only")
     if event == "repaired":
-        if scope_ratio is not None and scope_ratio >= FULL_SCOPE_RATIO:
-            return result("full", f"delta plus neighbours cover {scope_ratio:.0%} of the change; a full pass costs the same")
+        # A wide repair is still reviewed as a delta; re-hunting the whole change finds unrelated new defects.
         return result("delta", "review the repair delta and its neighbours")
     if event == "clean":
         if last_scope in ("full", "final-full"):
@@ -739,12 +747,11 @@ def _main(argv: list[str]) -> int:
     delta.add_argument("--max-related", type=int, default=DEFAULT_MAX_RELATED)
 
     nxt = sub.add_parser("decide", help="next review scope")
-    nxt.add_argument("--event", required=True, choices=("start", "repaired", "mechanical", "clean", "background-full"))
+    nxt.add_argument("--event", required=True, choices=("start", "repaired", "mechanical", "clean"))
     nxt.add_argument("--mode", default=None, help="delta|full; defaults to $MAKATO_REVIEW_SCOPE")
     nxt.add_argument("--last-scope", default="none", choices=("none", "full", "delta", "final-full"))
     nxt.add_argument("--full-since-repair", default="false")
     nxt.add_argument("--repair-rounds", type=int, default=0)
-    nxt.add_argument("--scope-ratio", type=float, default=None)
 
     args = parser.parse_args(argv)
     try:
@@ -759,7 +766,7 @@ def _main(argv: list[str]) -> int:
             print(json.dumps({"released": True}))
         else:
             mode, warning = resolve_mode(args.mode if args.mode is not None else os.environ.get("MAKATO_REVIEW_SCOPE"))
-            outcome = decide(args.event, mode, args.last_scope, _bool(args.full_since_repair), args.repair_rounds, args.scope_ratio)
+            outcome = decide(args.event, mode, args.last_scope, _bool(args.full_since_repair), args.repair_rounds)
             outcome["mode"] = mode
             if warning:
                 outcome["warning"] = warning

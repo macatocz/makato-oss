@@ -156,7 +156,12 @@ def _source(state: dict, cert: dict, worktree: str) -> dict:
     if _sha(_encoded(cert["manifest"])) != cert["input_fingerprint"]:
         raise AuditError("source manifest hash does not match reviewed input")
     latest = review_loop._latest_pass(state)
-    if latest.get("pass_id") != cert["pass_id"] or latest.get("run_id") != state["run_id"] or latest.get("input_fingerprint") != cert["input_fingerprint"] or latest.get("status") != "success":
+    if (
+        latest.get("pass_id") != cert["pass_id"]
+        or latest.get("run_id") != state["run_id"]
+        or latest.get("input_fingerprint") != cert["input_fingerprint"]
+        or not review_loop._pass_clean(state, latest, cert["input_fingerprint"])
+    ):
         raise AuditError("successful source certificate is stale")
     source_gate = next((gate for gate in state["gate_history"] if gate["gate_id"] == cert["source_gate_id"]), {})
     anchor = cert["input_fingerprint"]
@@ -171,7 +176,7 @@ def _source(state: dict, cert: dict, worktree: str) -> dict:
         receipt = cert.get("checkpoint_receipt")
         if (
             latest.get("scope") != "delta"
-            or latest.get("blocking")
+            or review_loop._current_blocking_constituents(state, latest, anchor)
             or not isinstance(receipt, dict)
             or review_loop._unclosed_constituents(state, anchor)
             or receipt not in state["checkpoint_receipts"]

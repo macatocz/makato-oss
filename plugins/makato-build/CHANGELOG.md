@@ -10,6 +10,30 @@ here on merge to main; release-please will date and version them at the next rel
 
 ## [Unreleased]
 
+### Changed — bounded build-review convergence (build-review 1.13.0, diff-reviewer 1.8.0)
+
+- **Blocking basis.** A CRITICAL/MAJOR finding blocks only with `blocks_because` naming an AC, a
+  hard constraint, or a reproducible failure; the merge demotes others to SUGGESTION, and a
+  `contract` finding without an AC becomes a scope proposal. Optimizations, transient client state,
+  and unlikely paths without a reproduction are SUGGESTION.
+- **Carry-over instead of restarts.** A new MAJOR outside every repaired hunk since the first full
+  pass carries over to a follow-up issue (`data.carry_over[]`); CRITICAL never carries over. A
+  final-full is one unscoped reviewer and no longer restarts a converged loop.
+- **Certify once.** A clean full-rank pass certifies; a later edit needs only a delta of the files
+  changed since it (`changed_since`), and closures of untouched files stay valid. Background
+  passes and the scope-ratio switch are removed; old ledgers still load.
+- **Repair discipline (coder 1.7.0).** Confirmation runs only for CRITICAL. The first recurrence of
+  an invariant or five open blockers in one file routes to redesign; `repaired --worktree` refuses
+  local repairs that widen beyond the finding sites unless an independently approved plan is
+  supplied.
+- **One owner decision.** The soft cap, a second recurrence, or the hard cap blocks once for
+  `review_loop.py decide` (`continue`, `stop`, `accept`, or one final `redesign`).
+- **Coordinator load.** `review_loop.py step` prepares each pass (gate, snapshot, delta) and
+  releases old checkouts; `rebase` re-pins the base after upstream merges; `init --reviewer-model`
+  pins one reviewer model; every save writes `<key>.review-status.md` for resume.
+- build-verify 1.18.0 drops the removed `--scope-ratio` flag; build-refine 1.18.0 flags stories
+  above ~80 changed files or ~15k added lines for splitting.
+
 ### Fixed — OMP installs keep skill `shared/` symlinks inside the plugin
 
 - An OMP extension (`omp/repair-symlinks.mjs`) restores the relative skill `shared/` links that

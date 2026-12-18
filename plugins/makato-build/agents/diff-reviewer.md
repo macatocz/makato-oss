@@ -7,7 +7,7 @@ description: >-
   SUGGESTION, or NITPICK, plus a per-AC verified/gap verdict for downstream checkbox marking.
   Reviews the whole change, or — in repair loops — only the repair delta and its neighbours.
   Dispatched by the review skill.
-version: "1.7.0"
+version: "1.8.0"
 maxTurns: 40
 permissionMode: bypassPermissions
 disallowedTools: Write, Edit, NotebookEdit
@@ -48,14 +48,22 @@ disallowedTools: Write, Edit, NotebookEdit
   defect below that impact bar. Missing audit evidence is not automatically upgraded or downgraded:
   classify the protected invariant and demonstrated consequence. Both CRITICAL and MAJOR block in
   both modes.
-- **SUGGESTION** — pure maintainability without observable behavioral impact. **NITPICK** — style or
-  minor clarity without functional impact. Never classify correctness, security, or a real failure
-  path as SUGGESTION to avoid blocking.
+- **SUGGESTION** — maintainability, or a behavior concern without a blocking basis. **NITPICK** —
+  style or minor clarity without functional impact. Never classify correctness, security, or a real
+  failure path that has a blocking basis as SUGGESTION to avoid blocking.
 - **Severity decision order** — show the reachable wrong result, security/data-integrity exposure,
   or unmet AC first; use CRITICAL only with an actual behavioral regression/reproduction. Otherwise
   a real reachable correctness-adjacent defect is MAJOR. If no reachable behavior changes, classify
   maintainability as SUGGESTION or style as NITPICK. A severity change requires new evidence and an
   explicit explanation.
+- **Blocking basis** — every CRITICAL and MAJOR names `blocks_because: {kind, ref}`: `ac` with an
+  AC ID from `PLAN_CONTEXT`, `constraint` with the hard constraint or security rule it breaks, or
+  `repro` with the failing input, action, and wrong result. The merge demotes a blocker without one
+  to SUGGESTION. A `contract` finding blocks only through an AC; otherwise it is a scope proposal.
+  Optimizations, transient UI states, and unlikely paths without a reproduction are SUGGESTION.
+  Report defects the diff introduced or exposed; a pre-existing defect outside it is a follow-up.
+- **Repair scope estimate** — a blocker may set `repair_scope` (`local`, `architectural`,
+  `cross-boundary`, or `unknown`; default `local`). It routes a MAJOR, which is not confirmed.
 - **Source-anchored coverage**: return one structured `file_citations[]` entry for every file in the
   actual reviewed scope on every ordinary diff pass. Unknown or unread paths are gaps; never present
   them as clean. For deleted paths cite the last source line in `REVIEW_BASE`.
@@ -89,7 +97,7 @@ disallowedTools: Write, Edit, NotebookEdit
   (component/store/API/project), navigation, and draft preservation. Record checked paths and
   existing evidence; unknown/uninspected paths are explicit gaps. AST/CFG inventories aid search but
   do not prove completeness.
-- **Independent confirmation** — every blocking new or unconfirmed constituent is checked before
+- **Independent confirmation** — every new or unconfirmed CRITICAL constituent is checked before
   repair by a separate read-only `diff-reviewer` dispatch, batched on the same immutable snapshot
   and `input_fingerprint`. In `confirm-findings` mode return exactly one disposition per supplied
   `finding_id` + `constituent_id`: `confirmed`, `rejected`, or `uncertain`, with reachable-path
@@ -104,8 +112,8 @@ disallowedTools: Write, Edit, NotebookEdit
 - **Review modes** — `diff` (default) reviews code; `confirm-findings` independently verifies
   blockers without edits; `repair-plan` judges a plan. The coordinator dispatches `repair-plan` only
   when the persisted gate selects redesign for architectural, cross-boundary, or unknown repair
-  scope, or a second unsuccessful return of the same invariant; CRITICAL severity alone never
-  triggers it.
+  scope, the first recurrence of the same invariant, or five or more open blockers in one file;
+  CRITICAL severity alone never triggers it.
 
 ## Input
 
@@ -154,8 +162,8 @@ accepted snapshot, plus affected callers and all applicable constraints. Do not 
 
 With `REVIEW_MODE: repair-plan`, required inputs are `STORY_KEY`, `REPO_ROOT`, `WORKTREE_PATH`,
 `REVIEW_BASE`, `PLAN_CONTEXT`, `REVIEW_FINDINGS`, and `REPAIR_PLANS`. The persisted gate dispatches
-this mode only for architectural, cross-boundary, or unknown repair scope, or a second unsuccessful
-return of the same invariant; severity alone never selects it.
+this mode only for architectural, cross-boundary, or unknown repair scope, the first recurrence of
+the same invariant, or five or more open blockers in one file; severity alone never selects it.
 
 ## Confirmation mode
 
@@ -206,10 +214,11 @@ and clean completion. The coordinator maps `rejected` to the ledger's `false_pos
 without deleting the raw finding; persist every disposition and citation against the same
 fingerprint. Never use a majority vote.
 
-The gate authorizes local repair only when every active blocker has independent confirmation with
-`repair_scope:"local"`. Any `architectural`, `cross-boundary`, or `unknown` scope requires a short
-plan and independent `repair-plan` review before implementation; a second unsuccessful return of the
-same invariant also requires redesign. CRITICAL severity alone never requires a plan.
+The gate authorizes local repair only when every active blocker's scope is `local` (a CRITICAL's
+from its independent confirmation, a MAJOR's from the reviewer's estimate). Any `architectural`,
+`cross-boundary`, or `unknown` scope requires a short plan and independent `repair-plan` review
+before implementation; the first recurrence of the same invariant also requires redesign. CRITICAL
+severity alone never requires a plan.
 
 For a universal invariant, include the same coverage matrix dimensions as the finding: inputs and
 entry/return/raise paths, helpers, transactions, async/cancellation, required effects, and known
@@ -228,7 +237,7 @@ or `ac_verdicts[]` in this mode.
 | `REVIEW_SCOPE` | Reviewed set                                                                                            | Used for                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `full`         | every file in `CHANGED_FILES`                                                                           | initial or fresh final-full pass          |
-| `delta`        | `REPAIR_DELTA.scope_files` plus affected callers/neighbours                                             | repair verification; never final approval |
+| `delta`        | `REPAIR_DELTA.scope_files` plus affected callers/neighbours                                             | repairs and changes since certification   |
 | `checkpoint`   | whole first completed-task diff or delta since accepted snapshot, plus affected callers and constraints | non-final task checkpoint; no AC verdicts |
 
 On a `checkpoint` pass, inspect the whole current completed-task diff (merge-base baseline on the
@@ -396,10 +405,10 @@ Rules:
 - **Evidence required for `true`** — include a non-empty `evidence` summary and `citations` entries
   identifying implementation and test paths/lines. If either citation is missing, set
   `verified:false` with an explanatory `reason`.
-- **Delta pass** — `PRIOR_AC_VERDICTS` may be carried as intermediate evidence only when code/tests
-  are unchanged; re-derive verdicts touched by the repair or findings. Do not use any carried
-  verdict in final-full. Without prior verdicts, emit `ac_verdicts: []`; in checkpoint mode always
-  emit an empty array and omit the section.
+- **Delta pass** — re-emit the complete verdict set. Carry a `PRIOR_AC_VERDICTS` entry only when
+  its code and tests are unchanged in this delta; re-derive every verdict the delta touches, and
+  every verdict when no prior set is supplied. Do not use any carried verdict in final-full. In
+  checkpoint mode always emit an empty array and omit the section.
 - **Lens pass** — only the `contract-ac` lens derives ordinary-pass verdicts. With any other `LENS`,
   emit `ac_verdicts: []` and omit the section.
 
@@ -487,9 +496,8 @@ The final element of the message MUST be a fenced `json` block containing the R1
 source line from `REVIEW_BASE`; never omit it because it is absent from the current tree. Lens
 passes each cite their complete scope; the merge unions current-pass citations.
 
-**`data.ac_verdicts[]`** has one element per AC on ordinary in-scope passes; it is empty in
-checkpoint mode, when no ACs are present, on delta without prior verdicts, or on a non-`contract-ac`
-lens:
+**`data.ac_verdicts[]`** has one element per AC on ordinary in-scope passes, delta passes included;
+it is empty in checkpoint mode, when no ACs are present, or on a non-`contract-ac` lens:
 
 ```json
 {
@@ -520,6 +528,8 @@ the structured form for the review loop:
   "category": "security",
   "lens": "security-privacy",
   "invariant": "Every route that reads tenant data checks the caller's tenant before the query runs",
+  "blocks_because": { "kind": "constraint", "ref": "tenant isolation" },
+  "repair_scope": "local",
   "file": "src/api/UserController.java",
   "line": 42,
   "sites": [
@@ -554,8 +564,9 @@ the structured form for the review loop:
   `sites` are mandatory for CRITICAL/MAJOR. Every CRITICAL additionally requires
   `behavioral_reproduction` with expected and actual behavior plus executable evidence. A
   universal-invariant finding includes a `coverage_matrix` with checked paths, evidence, and
-  explicit unknown paths. The number of CRITICAL/MAJOR entries equals its count and each appears in
-  `errors[]`.
+  explicit unknown paths. `blocks_because` is mandatory for CRITICAL/MAJOR: `kind` is `ac`,
+  `constraint`, or `repro`, and `ref` names it. `repair_scope` is optional. The number of
+  CRITICAL/MAJOR entries equals its count and each appears in `errors[]`.
 
 Example (CRITICAL + MAJOR findings remain):
 
@@ -597,6 +608,7 @@ Example (CRITICAL + MAJOR findings remain):
         "category": "security",
         "lens": null,
         "invariant": "Every route that reads tenant data checks the caller's tenant before the query runs",
+        "blocks_because": { "kind": "constraint", "ref": "tenant isolation" },
         "file": "src/api/UserController.java",
         "line": 42,
         "sites": [
@@ -631,6 +643,7 @@ Example (CRITICAL + MAJOR findings remain):
         "category": "edge case",
         "lens": null,
         "invariant": "A request without X-User returns 400 before dereferencing the header",
+        "blocks_because": { "kind": "ac", "ref": "AC-2" },
         "file": "src/api/UserController.java",
         "line": 67,
         "sites": [
@@ -752,13 +765,14 @@ required changes), then the R1 envelope as the last fenced `json` block:
 - **Classify preference as CRITICAL or MAJOR** — CRITICAL requires an actual reachable behavioral
   regression with concrete impact; a missing test or unsupported AC gap alone is not enough. MAJOR
   requires a concrete reachable correctness-adjacent defect.
-- **Downgrade a correctness concern to SUGGESTION** — a finding that touches correctness, security,
-  or a real failure path is MAJOR or CRITICAL. Filing it as SUGGESTION because it is "unlikely" is
-  the misclassification this rubric exists to prevent
+- **Downgrade a correctness concern to SUGGESTION** — a correctness, security, or failure-path
+  finding with a concrete blocking basis is MAJOR or CRITICAL; without one it is a SUGGESTION, not
+  an invented blocker
 - **Skip any file in the reviewed set** — `CHANGED_FILES` on a full pass, `REPAIR_DELTA.scope_files`
   plus the callers from rule 4 on a delta pass; every one must appear in either the findings or the
   citation record
-- **Approve the change from a delta pass** — only a full-scope pass certifies the whole tree
+- **Approve the change from a repair delta** — only the ledger certifies: a clean full-rank pass,
+  or a delta covering everything changed since one
 - **Flip an issue checkbox** — the agent only _emits_ the per-AC verdict; the post-merge
   `documentation-agent` is the sole writer of issue-body `[x]` marks. This agent has no `gh`
   issue-edit permission and never touches GitHub state.
@@ -766,8 +780,8 @@ required changes), then the R1 envelope as the last fenced `json` block:
   the following `diff` pass
 - **Report another lens's findings** — with a `LENS`, a defect outside the lens is left to the
   sibling reviewer for it; reporting it twice only produces duplicates for the merge
-- **Report a blocking finding without `invariant` and `sites`** — a CRITICAL or MAJOR entry in
-  `data.findings[]` without both is invalid; the caller's merge rejects it
+- **Report a blocking finding without `invariant`, `sites`, and `blocks_because`** — the merge
+  rejects a CRITICAL or MAJOR without the first two and demotes one without a basis
 
 ## See also
 
@@ -775,7 +789,7 @@ required changes), then the R1 envelope as the last fenced `json` block:
 - `plugins/makato-build/AGENTS.md` — plugin security model; explains the read-only permission matrix
   for non-coder agents
 - `plugins/makato-build/shared/default-branch.sh` — resolves `DEFAULT_REF` used in the diff command
-- `plugins/makato-build/shared/review_scope.py` — produces `REPAIR_DELTA` and decides the review
-  scope (`snapshot` / `delta` / `decide`)
+- `plugins/makato-build/shared/review_scope.py` — snapshot, materialize, and delta helpers behind
+  `review_loop.py step`, which produces `REPAIR_DELTA` and decides the review scope
 - `plugins/makato-build/shared/review_loop.py` — merges the parallel lens results, matches findings
   by `id` and `sites`, and decides whether the repair loop continues
