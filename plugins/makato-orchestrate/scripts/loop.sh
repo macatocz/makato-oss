@@ -126,14 +126,15 @@ _resolve_plugin_root() {
 MAKATO_ORCHESTRATE_ROOT="${MAKATO_ORCHESTRATE_ROOT:-$(_resolve_plugin_root makato-orchestrate)}"
 MAKATO_BUILD_ROOT="${MAKATO_BUILD_ROOT:-$(_resolve_plugin_root makato-build)}"
 MAKATO_PLAN_ROOT="${MAKATO_PLAN_ROOT:-$(_resolve_plugin_root makato-plan)}"
-export MAKATO_ORCHESTRATE_ROOT MAKATO_BUILD_ROOT MAKATO_PLAN_ROOT
+MAKATO_CHANGE_ROOT="${MAKATO_CHANGE_ROOT:-$(_resolve_plugin_root makato-change)}"
+export MAKATO_ORCHESTRATE_ROOT MAKATO_BUILD_ROOT MAKATO_PLAN_ROOT MAKATO_CHANGE_ROOT
 # API_FORCE_IDLE_TIMEOUT is opt-in (see config.md); export only when set.
 if [[ -n "${API_FORCE_IDLE_TIMEOUT:-}" ]]; then
   export API_FORCE_IDLE_TIMEOUT
 fi
-# Open-model endpoint (issue #7): forward MAKATO_OPEN_ENDPOINT_URL as
-# ANTHROPIC_BASE_URL so omp / Claude Code routes every dispatch through the
-# configured cloud open-model API. A no-op when the var is empty (default).
+# Open-model endpoint (issue #7, opt-in since #211): forward MAKATO_OPEN_ENDPOINT_URL
+# as ANTHROPIC_BASE_URL so omp / Claude Code routes every dispatch through the
+# configured open-model API. A no-op when the var is empty (default).
 if [[ -n "${MAKATO_OPEN_ENDPOINT_URL:-}" ]]; then
   export ANTHROPIC_BASE_URL="$MAKATO_OPEN_ENDPOINT_URL"
 fi

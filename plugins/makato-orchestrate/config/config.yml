@@ -117,27 +117,28 @@ vars:
 - { var: LANGFUSE_JUDGE_EVALUATOR_NAME, env: LANGFUSE_JUDGE_EVALUATOR_NAME, default: "" }
 - { var: LANGFUSE_JUDGE_SCORE_NAME,     env: LANGFUSE_JUDGE_SCORE_NAME,     default: "quality" }
 
-# --- Open-model endpoint (issue #7) ---
-# MAKATO_OPEN_ENDPOINT_URL: base URL for the cloud open-model API (e.g.
+# --- Open-model endpoint (issue #7; opt-in since #211) ---
+# MAKATO_OPEN_ENDPOINT_URL: base URL for an open-model API (e.g.
 #   https://api.openai.com/v1 or an openai-compatible endpoint). When non-empty,
 #   loop.sh exports it as ANTHROPIC_BASE_URL so every omp / Claude Code dispatch
-#   routes through this endpoint. Empty string = use harness default (closed API).
-#   Default points at the vast.ai vLLM instance on port 8100 (port 8000 is taken
-#   by the SAGIBEAST fastapi-brain container). Override via env to switch endpoints.
+#   routes through this endpoint. Empty (default) = use the harness's configured
+#   provider; no local model is called unless an operator opts in. Example: the
+#   vast.ai vLLM host sets http://localhost:8100/v1 (port 8000 is taken by the
+#   SAGIBEAST fastapi-brain container).
 # MAKATO_OPEN_MODEL_ROLES: comma-separated list of canonical Makato model roles that
 #   should route through MAKATO_OPEN_ENDPOINT_URL. Informational in Phase 1 —
 #   agents reach their roles via the repo's config/agent-roles.yml (OMP
 #   task.agentModelOverrides) and Claude Code `model:` aliases; this var documents
 #   the expected set and can gate role-specific routing helpers added later.
-- { var: MAKATO_OPEN_ENDPOINT_URL, env: MAKATO_OPEN_ENDPOINT_URL, default: "http://localhost:8100/v1", export: true }
+- { var: MAKATO_OPEN_ENDPOINT_URL, env: MAKATO_OPEN_ENDPOINT_URL, default: "", export: true }
 - { var: MAKATO_OPEN_MODEL_ROLES,  env: MAKATO_OPEN_MODEL_ROLES,  default: "sonnet,haiku,opus" }
 
 # --- Provider-neutral model profile selection (issue #43 / AC-1) ---
 # MAKATO_MODEL_PROFILE names the config/model-profiles.yml profile
 # (openai | qwen-vllm | apple-ollama) installed by
-# scripts/select-model-profile.sh. Defaults to qwen-vllm to preserve the
-# checked-in local-vLLM behavior (infra/omp-models.yml, infra/omp-config.yml).
-- { var: MAKATO_MODEL_PROFILE, env: MAKATO_MODEL_PROFILE, default: "qwen-vllm" }
+# scripts/select-model-profile.sh. Empty (default) = forward nothing; set it
+# (e.g. qwen-vllm on the vast.ai vLLM host) to opt into a profile.
+- { var: MAKATO_MODEL_PROFILE, env: MAKATO_MODEL_PROFILE, default: "" }
 
 # --- Persistent volume (issue #8 — Vast.ai preemption survival) ---
 # Non-regenerable state (workflow-state, worktrees, staged branches) is stored

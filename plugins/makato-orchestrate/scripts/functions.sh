@@ -3836,6 +3836,13 @@ cmd_dispatch() {
     return 1
   fi
 
+  # #211: an opted-in open-model endpoint must answer before any state or card changes.
+  if [[ -z "$dry_run" && -n "${MAKATO_OPEN_ENDPOINT_URL:-}" ]] \
+      && ! curl -s -o /dev/null --max-time 5 "${MAKATO_OPEN_ENDPOINT_URL%/}/models"; then
+    echo "loop: dispatch: open-model endpoint unreachable: ${MAKATO_OPEN_ENDPOINT_URL} — start it or unset MAKATO_OPEN_ENDPOINT_URL" >&2
+    return 1
+  fi
+
   # #171 idempotent-dispatch guard — silent no-op when same issue dispatched within guard window (sleep-wake burst / state-write race).
   if _within_dispatch_guard "$issue"; then
     echo "loop: dispatch #$issue skipped by guard (recent same-issue dispatch within window)" >&2

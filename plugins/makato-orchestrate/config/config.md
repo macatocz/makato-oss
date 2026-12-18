@@ -203,7 +203,7 @@ dependency. Part of the Phase-1 harness-independence milestone.
 
 | Variable | Env override | Default | Meaning |
 | --- | --- | --- | --- |
-| `MAKATO_OPEN_ENDPOINT_URL` | `MAKATO_OPEN_ENDPOINT_URL` | *(empty)* | Base URL of the cloud open-model API (e.g. `https://api.openai.com/v1` or any OpenAI-compatible endpoint). When non-empty, `loop.sh` exports it as `ANTHROPIC_BASE_URL` so the harness CLI routes all LLM calls through this endpoint. Empty = use harness default (closed API). |
+| `MAKATO_OPEN_ENDPOINT_URL` | `MAKATO_OPEN_ENDPOINT_URL` | *(empty)* | Base URL of an open-model API (e.g. `https://api.openai.com/v1` or any OpenAI-compatible endpoint). When non-empty, `loop.sh` exports it as `ANTHROPIC_BASE_URL` so the harness CLI routes all LLM calls through this endpoint, and `loop.sh dispatch` stops before claiming a card if `<url>/models` does not answer. Empty = use the harness's configured provider; a local model is never called unless you opt in (e.g. `http://localhost:8100/v1` on the Vast vLLM host, with `MAKATO_MODEL_PROFILE=qwen-vllm`). |
 | `MAKATO_OPEN_MODEL_ROLES` | `MAKATO_OPEN_MODEL_ROLES` | `sonnet,haiku,opus` | Comma-separated list of canonical Makato model roles expected to route through `MAKATO_OPEN_ENDPOINT_URL`. Informational in Phase 1 (agents reach their roles via the repo's `config/agent-roles.yml` — OMP `task.agentModelOverrides` — and Claude Code `model:` aliases); reserved for role-specific routing helpers added in later sequences. |
 
 **Runtime behaviour:** `loop.sh` evaluates the config after `parse-config.py` and then runs:

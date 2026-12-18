@@ -106,9 +106,9 @@ def test_default_applies_when_env_unset():
 
 
 def test_open_endpoint_url_emitted_with_export():
-    """MAKATO_OPEN_ENDPOINT_URL uses the checked-in local-vLLM default (issue #7)."""
+    """MAKATO_OPEN_ENDPOINT_URL is opt-in: empty default, so no local model is called (#211)."""
     out = _emit_via_subprocess()
-    assert 'export MAKATO_OPEN_ENDPOINT_URL="${MAKATO_OPEN_ENDPOINT_URL:-http://localhost:8100/v1}"' in out
+    assert 'export MAKATO_OPEN_ENDPOINT_URL="${MAKATO_OPEN_ENDPOINT_URL:-}"' in out
 
 
 def test_open_model_roles_emitted_without_export():
@@ -118,10 +118,10 @@ def test_open_model_roles_emitted_without_export():
     assert "export MAKATO_OPEN_MODEL_ROLES" not in out
 
 
-def test_model_profile_emitted_with_local_vllm_default():
-    """MAKATO_MODEL_PROFILE defaults to qwen-vllm — preserves the checked-in default (task 2)."""
+def test_model_profile_defaults_empty():
+    """MAKATO_MODEL_PROFILE is opt-in: empty default, loop.sh forwards nothing (#211)."""
     out = _emit_via_subprocess()
-    assert 'MAKATO_MODEL_PROFILE="${MAKATO_MODEL_PROFILE:-qwen-vllm}"' in out
+    assert 'MAKATO_MODEL_PROFILE="${MAKATO_MODEL_PROFILE:-}"' in out
 
 
 def test_model_profile_override_propagated():
