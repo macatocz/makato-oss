@@ -5,6 +5,11 @@ Changes are grouped by skill/agent/component. Within each group, latest version 
 
 ## [Unreleased]
 
+### Fixed — OMP installs keep skill `shared/` symlinks inside the plugin
+
+- An OMP extension (`omp/repair-symlinks.mjs`) restores the relative skill `shared/` links that
+  OMP's install copy rewrites as absolute links into the marketplace clone or local checkout.
+
 ### Changed — focused planning interviews and diagram guidance
 
 - **`stress-test-artifact` v1.7.0** resolves material risks one decision at a time and

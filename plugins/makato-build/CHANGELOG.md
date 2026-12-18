@@ -10,6 +10,11 @@ here on merge to main; release-please will date and version them at the next rel
 
 ## [Unreleased]
 
+### Fixed — OMP installs keep skill `shared/` symlinks inside the plugin
+
+- An OMP extension (`omp/repair-symlinks.mjs`) restores the relative skill `shared/` links that
+  OMP's install copy rewrites as absolute links into the marketplace clone or local checkout.
+
 ### Fixed — build-start canary environment
 
 - Prepare locked project test dependencies in the selected worktree before timing a single

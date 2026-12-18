@@ -6,6 +6,8 @@
 
 ### Fixed
 
+- An OMP extension (`omp/repair-symlinks.mjs`) restores the relative skill `shared/`
+  links that OMP's install copy rewrites as absolute links into the install source.
 - Health probes accept only HTTP/HTTPS endpoints and same-origin redirects,
   preserving fail-open behavior and timeouts without allowing local-file or
   cross-origin redirect access. Added protocol-boundary regression coverage.

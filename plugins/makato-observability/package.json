@@ -1,0 +1,7 @@
+{
+  "name": "makato-observability",
+  "private": true,
+  "omp": {
+    "extensions": ["./omp/repair-symlinks.mjs"]
+  }
+}
