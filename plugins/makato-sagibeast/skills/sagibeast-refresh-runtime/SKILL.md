@@ -3,7 +3,7 @@ name: sagibeast-refresh-runtime
 description:
   "Refresh Sagibeast code and recreate containers to apply the latest solution. Use for redeploy
   Sagibeast, refresh code, restart stale containers, or apply newest changes."
-version: "1.0.1"
+version: "1.1.0"
 argument-hint: "[host] [revision] [--check-only]"
 allowed-tools: Read Glob Grep Bash
 ---
@@ -91,7 +91,9 @@ before replacing running services; stop if either fails.
 A frozen runtime image (Vast overlays pinning a prebuilt dependency image) bakes in the
 dependency set: when `pyproject.toml` or `uv.lock` changed in the revision delta, rebuild that
 image for the target SHA before recreating services. Its guard otherwise stops containers with
-`FATAL: /app/pyproject.toml differs`; never bypass the guard.
+`FATAL: /app/pyproject.toml differs`; never bypass the guard. On Vast, prepare the runtime and
+any change-scoped Body rollout plan while the stack still serves, then deploy on-host; see
+[Vast guarded refresh](references/deployment.md#vast-guarded-refresh-fast-path-minimal-outage).
 
 Bind-mounted source still requires a fresh process even if its image is unchanged. Config/env or
 image changes require recreation, not `docker compose restart`. For a full refresh, recreate all
