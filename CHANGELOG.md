@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.177.2](https://github.com/macatocz/makato-oss/compare/v0.177.1...v0.177.2) (2026-12-15)
+
+
+### ♻️ Refactors
+
+* streamline plugin prompts and shared workflow guidance ([9a6bca4](https://github.com/macatocz/makato-oss/commit/9a6bca46f877c47812a73941975507667c577db5))
+
 ## [0.177.1](https://github.com/macatocz/makato-oss/compare/v0.177.0...v0.177.1) (2026-12-04)
 
 
