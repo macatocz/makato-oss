@@ -1,20 +1,20 @@
 ---
 name: build-review
 description: >-
-  Adversarial review with an immutable evidence gate. Blocking findings are independently confirmed,
-  repaired locally when bounded or redesigned only for architectural/cross-boundary work and
-  recurrence, then independently re-reviewed. Every transition is checkpointed. Final success
-  requires a fresh full-branch/all-AC review and a no-change mechanical gate. Supports explicit
-  task-boundary checkpoint reviews without claiming final certification. Risk-sample duplication
-  stays off unless promoted by release evaluation. Use after simplify, before verify. Trigger
-  keywords: review, adversarial, diff-review, code-review, quality-gate, build-review, check
-  implementation.
-version: "1.12.0"
+  Adversarial review with an immutable evidence gate and bounded convergence. Blockers need a
+  concrete basis (an AC, a hard constraint, or a reproduction); CRITICAL blockers are independently
+  confirmed, repairs stay at the finding sites, and recurrence or hotspots route to redesign. New
+  MAJOR findings outside the repairs carry over to follow-up issues; the owner decides once at the
+  soft cap. Final success requires a clean full-rank review of every AC and a no-change mechanical
+  gate. Supports explicit task-boundary checkpoint reviews without claiming final certification.
+  Use after simplify, before verify. Trigger keywords: review, adversarial, diff-review,
+  code-review, quality-gate, build-review, check implementation.
+version: "1.13.0"
 argument-hint: "[work-item-key] [--checkpoint-task-ids <comma-separated task ids>]"
 allowed-tools:
   - Bash
 metadata:
-  last_updated: "2026-11-02"
+  last_updated: "2026-12-18"
 ---
 
 # Build Review
@@ -48,9 +48,12 @@ Non-obvious rules that cannot be inferred from context:
    to publish the final verdicts verbatim and session statistics; never append raw rows after
    certification. Checkpoints publish session statistics only.
 
-4. **Both blocking tiers are mode-independent.** CRITICAL and MAJOR must be repaired and
-   independently re-reviewed in manual and autonomous runs. Never defer a MAJOR to the user,
-   downgrade it to SUGGESTION, or mark it resolved merely because the coder returned success.
+4. **Blockers are concrete, bounded, and mode-independent.** A CRITICAL or MAJOR finding blocks in
+   manual and autonomous runs only with `blocks_because` naming an AC, a hard constraint, or a
+   reproducible failure; the merge demotes any other to SUGGESTION, and a contract finding without
+   an AC becomes a scope proposal. A new MAJOR raised outside every repair since the first full
+   pass carries over to a follow-up issue instead of reopening the loop; CRITICAL never carries
+   over. Never downgrade by hand or mark a finding resolved because the coder returned success.
 
 5. **`diff-reviewer` is the sole verdict judge.** `build-review` and `build-create-pr` are
    transport-only — they copy `ac_verdicts[]` verbatim. Re-evaluating verdicts here diverges
@@ -63,18 +66,23 @@ Non-obvious rules that cannot be inferred from context:
    restriction through a checkpoint. Preserve actual findings and input fingerprints, but reconcile
    stale role-scoped constraints before dispatch.
 
-7. **A delta pass proves the repair, not the change.** Post-repair delta reviews check the repair
-   and its affected callers. They never certify the full branch or replace the mandatory fresh
-   final-full pass covering every changed file and AC. The persisted review gate controls each
-   transition; `review_scope.py` may size a gate-authorized pass but cannot waive final-full, infer
-   completion, or reset repair history. A completed background pass is not final certification.
-   Never derive deltas with `git diff` — only snapshot helpers can separate exact uncommitted tree
-   states.
+7. **Certify once, then only what changed.** A delta proves the repair and its callers. A clean
+   full-rank pass certifies: the first full pass when it is clean, otherwise one fresh final-full by
+   a single unscoped reviewer. A final-full blocks only on CRITICAL findings, re-raised findings,
+   and new findings inside the repaired lines; its other new MAJOR findings carry over, so it never
+   restarts the loop. After a clean full-rank pass, a later edit needs only a delta over the files
+   changed since it (`changed_since`); closures of untouched files stay valid. The persisted gate
+   controls each transition; derive deltas only with the snapshot helpers, never with `git diff`.
 
-8. **Background and lens passes never read the live worktree during a repair.** A background review
-   reads only the materialized snapshot of the pre-repair tree (`review_scope.py materialize`), in
-   its own checkout. Lens reviewers run while nothing edits the tree. A reviewer that reads files a
-   coder is editing reviews a tree that never existed.
+8. **One frozen snapshot per pass, one reviewer model per run.** `review_loop.py step` materializes
+   the snapshot of each due pass and releases the previous checkout. Reviewers read only that
+   checkout and nothing edits it during the pass. `init --reviewer-model` pins one model for every
+   reviewer of the run. Lens splitting and risk sampling apply only to the initial full pass.
+
+9. **The coordinator routes; it never reviews, investigates, or edits.** Reviewers judge statically
+   from source and tests; no live measurement, browser session, or requalification runs inside the
+   loop. The coder makes the smallest fix at the finding sites. Scope proposals, carried findings,
+   and optimizations become follow-up issues.
 
 ---
 
@@ -199,8 +207,8 @@ canonical path/kind/mode/SHA-256 inventory at both frozen roots; it excludes phy
 locations/devices/inodes, not executable permissions. It is distinct from run `input_fingerprint`
 (branch/base/spec/context). Lenses verifies qualification against validated ledger bindings, never
 an assumed own-source root, before enabling two samples for error-handling and state-concurrency
-on only the initial full pass and first re-review. Sampling never replaces
-ordinary review, independent blocker confirmation, or mandatory final-full.
+on only the initial full pass. Sampling never replaces ordinary review, independent CRITICAL
+confirmation, or certification.
 
 Open the loop state. It records every finding with the passes that raised it and the repair rounds
 that claimed to fix it — the only way to see that one invariant keeps coming back. It lives in the
@@ -210,7 +218,8 @@ worktree's git directory, so it is never committed:
 LEDGER_DIR="$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)/makato-review-loop"
 STATE="$LEDGER_DIR/<key>.json"
 RUNTIME_STATE="$LEDGER_DIR/<key>/runtime.json"
-python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" init --state "$STATE" --story <key> --review-base "$REVIEW_BASE"
+python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" init --state "$STATE" --story <key> \
+  --review-base "$REVIEW_BASE" --reviewer-model "$REVIEWER_MODEL"
 # {"state":"…","resumed":false,"next_id":1}
 ```
 
@@ -219,6 +228,13 @@ constituent evidence, gate history, and repair/recurrence counters. A changed fi
 invalidates stale review evidence but never resets counts. A legacy/incompatible state that needs
 migration fails with an explicit migration error; never reset it and continue. If `init` fails, log
 terminal `step:"session"`, `status:"error"` and return non-success: never review without the ledger.
+
+`REVIEWER_MODEL` is the exact model that runs every `diff-reviewer` dispatch of this run; resolve
+it before the first dispatch (in OMP, from the reviewer agent's role assignment). `init` pins it,
+and a resume with a different model fails instead of mixing reviewers. Every ledger save also
+writes `<key>.review-status.md` beside `STATE`: next action and what it requires, rounds and caps,
+open blockers, carry-over, and owner decisions. On resume, read it first and continue from its
+next action; never reconstruct state from history or transcripts.
 
 The contract is version 3; the ledger is version 3, the runtime is version 2
 (`review-runtime.v2`), and input manifests use `review-input-fingerprint-v2`. First durable
@@ -326,21 +342,25 @@ Log:
 
 **MANDATORY: Load `@references/review-criteria.md` before dispatching a reviewer.** Before each
 pass, apply mechanical normalization (Step 3), refresh the changed-file set and fingerprint, then
-capture and materialize one immutable snapshot:
+let the ledger prepare the pass:
 
 ```bash
-PASS_SNAPSHOT="$(python3 "$MAKATO_BUILD_ROOT/shared/review_scope.py" snapshot \
-  --worktree "$WORKTREE_PATH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["snapshot"])')"
-PASS_PATH="$(dirname "$STATE")/snapshots/pass-<N>"
-python3 "$MAKATO_BUILD_ROOT/shared/review_scope.py" materialize --worktree "$WORKTREE_PATH" \
-  --snapshot "$PASS_SNAPSHOT" --path "$PASS_PATH"
+STEP_JSON="$(python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" step "${GATE_ARGS[@]}" \
+  "${AC_GATE_ARGS[@]}")" || exit 1
 ```
+
+`step` records a `review` gate. When it returns no `review` object, no reviewer is due: follow
+`gate.next_action` and `gate.requires` (`repair`, `repair-plan`, `confirmation`, `closure`,
+`owner-decision`, `mechanical`, `none`, …). Otherwise it returns `review.pass`, `review.scope`
+(`full`, `delta`, or `final-full`), `review.snapshot`, `review.path` (the materialized
+`snapshots/pass-<N>` checkout), and for a delta `review.delta` (the `REPAIR_DELTA`). It releases
+older checkouts and, at completion, the last one. Set `PASS_NUMBER`, `PASS_SNAPSHOT`, and
+`PASS_PATH` from it; never choose the scope yourself.
 
 All reviewers in a pass, the independent confirmation batch, and any independent smoke run must read
 the same snapshot ID. No writer edits it. Reviewers receive `WORKTREE_PATH: PASS_PATH`; coders
-always receive the live `WORKTREE_PATH`. If snapshot creation/materialization fails, stop
-non-successfully; never silently review a moving tree. Release the materialized checkout after the
-pass and all confirmation evidence have been merged.
+always receive the live `WORKTREE_PATH`. If `step` fails, stop non-successfully; never silently
+review a moving tree.
 
 Before each dispatch, call the persisted gate for the current transition and proceed only when its
 `next_action` authorizes that role. The outer autonomous `run-skill.py` call owns the initial gate;
@@ -368,15 +388,14 @@ The citation contract requires exact path/line/source evidence for findings and 
 citations for every verified AC, and the exact `INPUT_FINGERPRINT`. Every ordinary reviewer R1
 includes `data.file_citations` with exactly one `{file,line,excerpt?}` citation for each file it
 actually reviewed in scope; cite deleted files against `REVIEW_BASE`. `files_reviewed` must match
-the scoped files covered. Unknown paths are gaps, not clean citations. For final-full, freshly
-review the whole changed-file manifest and every authoritative AC; cite every changed file, cover
-the complete manifest, and start all AC verdicts from scratch. A final-full pass is certifiable only
-with all five lens results or one unscoped full reviewer (`lens:null`); a single `contract-ac` lens
-cannot certify the branch. Do not inherit prior AC verdicts or background citations as final
-evidence.
+the scoped files covered. Unknown paths are gaps, not clean citations. For final-full, one
+unscoped reviewer (`lens:null`) freshly reviews the whole changed-file manifest and every
+authoritative AC; it cites every changed file and starts all AC verdicts from scratch. Do not
+inherit prior AC verdicts as final evidence. Every delta reviewer also re-emits the complete
+`ac_verdicts[]`, so a delta after a clean full-rank pass can certify without another full review.
 
-**Lens-split full pass.** Before each full pass run `review_loop.py lenses` for the current
-worktree, review base, mode, profile, and risk-sample phase. Standard sampling:
+**Lens-split initial pass.** Before the initial full pass run `review_loop.py lenses` for the
+current worktree, review base, mode, profile, and risk-sample phase. Standard sampling:
 
 ```bash
 python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" lenses \
@@ -425,8 +444,8 @@ python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" lenses \
   --model "$REVIEW_MODEL" --settings "$REVIEW_SETTINGS_JSON"
 ```
 
-`RISK_SAMPLE_PHASE` is `initial` for the first full pass, `first-rereview` for the first re-review,
-and `later` otherwise. Never use `INPUT_FINGERPRINT` for `--config-fingerprint`.
+`RISK_SAMPLE_PHASE` is `initial` for the first full pass and `later` otherwise; only `initial`
+splits or samples. Never use `INPUT_FINGERPRINT` for `--config-fingerprint`.
 
 When `split:true`, dispatch the helper-returned `sample_counts` for each lens in one read-only
 batch. All copies share identical snapshot, input fingerprint, pass number, scope, changed files,
@@ -451,7 +470,8 @@ proximity of lines/sites is never evidence that two invariants are the same and 
 either.
 
 If the gate selects `confirm`, dispatch one independent read-only `diff-reviewer` batch in
-`REVIEW_MODE: confirm-findings` for every blocking new or unconfirmed constituent. Supply a fresh
+`REVIEW_MODE: confirm-findings` for every new or unconfirmed CRITICAL constituent; MAJOR findings
+go to repair without confirmation. Supply a fresh
 `REVIEWER_ID`, immutable `PASS_PATH`, `INPUT_FINGERPRINT`, original findings, and the citation
 contract. It returns one `confirmed|rejected|uncertain` result per finding with reachability,
 impact, introduction status, and citations. A confirmed CRITICAL must include actual behavioral
@@ -480,14 +500,14 @@ non-success/blocking transition. Release `PASS_PATH` only after preserving recei
 #### Step 4a — Preserve final AC verdicts without re-judging them
 
 Only `diff-reviewer` authors `data.ac_verdicts[]`; build-review and downstream skills transport them
-verbatim. On ordinary delta passes, retain the most recent live-tree verdict set only as
-intermediate evidence. A `final-full` pass freshly checks every AC against code and tests; every
+verbatim. Every delta re-emits the complete verdict set; it counts as final evidence only on a
+certifying delta (`changed_since`). A `final-full` pass freshly checks every AC; every
 `verified:true` verdict includes explicit code and test citations. A checkpoint emits no
 `ac-verification` entry and never marks any current or future AC passed.
 
 After the final mechanical no-change gate and `review_loop.py gate --event complete` returns
 `next_action:"complete"` at the reviewed fingerprint, use `publish-audit` (Step 5.5). The helper
-copies the persisted independent final-full `ac_verdicts[]` verbatim into the canonical
+copies the certifying pass's persisted `ac_verdicts[]` verbatim into the canonical
 `build.jsonl` `ac-verification` row and generates the session row. Missing, empty, false, or uncited
 AC verdicts block final completion; never substitute a build-review judgment or caller-authored
 rows.
@@ -496,7 +516,8 @@ rows.
 
 ### Step 5 — Gate findings, confirm blockers, and converge
 
-Both CRITICAL and MAJOR block in manual and autonomous modes. A reviewer or coder R1 with `partial`,
+CRITICAL and MAJOR findings with a valid `blocks_because` block in manual and autonomous modes;
+carried-over MAJOR findings do not. A reviewer or coder R1 with `partial`,
 `failure`, malformed/missing data, non-empty errors, an unreviewed file, or unresolved citation is
 never clean. Missing evidence, cap exhaustion, timeout, or disagreement is recorded as `blocked`,
 not converted to zero findings.
@@ -510,16 +531,17 @@ authority; use its action at every boundary.
 - `review`: after merging a complete diff-reviewer pass;
 - `confirm`: after persisting a complete independent confirmation batch;
 - `repair-local`: before a gate-authorized bounded repair; it reserves the attempt and returns the
-  authoritative round and currently open, independently confirmed blocker IDs for the coder/manual
-  repair. Dismissed distinct invariants retain history but receive no repair authority;
-- `redesign`: after an architectural, cross-boundary, unknown-scope, or recurrence plan is
-  independently approved and before implementation;
-- `certify`: after the required fresh final-full result and independent closure evidence for every
-  blocking constituent;
+  authoritative round and currently open blocker IDs (CRITICAL ones independently confirmed) for
+  the coder/manual repair. Dismissed distinct invariants retain history but receive no repair
+  authority;
+- `redesign`: after an architectural, cross-boundary, unknown-scope, hotspot, or recurrence plan
+  is independently approved and before implementation;
+- `certify`: after independent closure evidence for every blocking constituent, and again after
+  the required clean full-rank result;
 - `checkpoint`: after a successful scoped task-checkpoint review;
 - `complete`: after the final no-change mechanical check;
 - `blocked`: whenever a cap, HALT, uncertain result, invalid fingerprint, or missing evidence
-  prevents the next action.
+  prevents the next action. `requires:"owner-decision"` asks the owner once (see below).
 
 For example, after merge:
 
@@ -537,7 +559,7 @@ return non-success; never reset state or bypass it.
 
 **Blocking findings:** retain every active constituent, stable ID, invariant, all sites, raw
 evidence, current fingerprint, and recurrence history. Gate action `confirm` requires a separate
-read-only `diff-reviewer` confirmation batch for every new or currently unconfirmed blocker
+read-only `diff-reviewer` confirmation batch for every new or currently unconfirmed CRITICAL
 constituent. Store one `confirmed|rejected|uncertain` result per `finding_id` + `constituent_id`,
 with evidence, reachable-path reasoning, impact, introduction status, citations, and `repair_scope`
 (`local|architectural|cross-boundary|unknown`). `repair_scope` is the safe repair boundary, not line
@@ -548,15 +570,20 @@ snapshot, finish the read-only batch before any repair.
 
 **Repair choice:** obey the gate's next action, not severity:
 
-- `repair-local`: a clearly bounded local repair goes directly to coder, even when CRITICAL.
-  Reproduce the reachable behavior first. Every confirmed CRITICAL gets a durable behavioral
-  regression test for a plausible failure; every MAJOR gets a concrete reproduction and targeted
-  verification.
-- `redesign`: architectural, cross-boundary, or unknown repair scope, or a second unsuccessful
-  return of the same invariant, requires a short plan and independent `repair-plan` review before
-  editing. A CRITICAL severity alone never triggers planning. Do not attempt another local repair
-  after the gate has selected redesign.
-- Any cap/HALT, uncertain confirmation, unavailable verification, incomplete path matrix, or
+- `repair-local`: the coder makes the smallest fix at the finding sites and their direct callers
+  or callees, even for CRITICAL. Reproduce the reachable behavior first. Every confirmed CRITICAL
+  gets a durable behavioral regression test; every MAJOR gets targeted verification. `repaired
+  --worktree` refuses a local repair that adds more than two non-test files or edits files outside
+  the finding sites and their direct callers or callees: revert those edits, or claim with
+  `--redesign-plan` and an independently approved plan.
+- `redesign`: architectural, cross-boundary, or unknown repair scope, the first recurrence of an
+  invariant, or five or more open blockers in one file requires a short plan and independent
+  `repair-plan` review before editing. A hotspot plan redesigns that one file coherently instead
+  of repairing finding by finding. CRITICAL severity alone never triggers planning.
+- `blocked` with `requires:"owner-decision"`: the soft cap is reached, an invariant recurred after
+  its redesign, or the hard cap is reached (then only `stop` remains). Ask the owner once and
+  record the answer with `decide` (below).
+- HALT, uncertain confirmation, unavailable verification, an incomplete path matrix, or
   incompatible state returns non-success with the concrete reason and unresolved constituents.
 
 For each invariant such as "every X", require the reviewer/coder to account for entry points,
@@ -573,8 +600,8 @@ after read-only reviewers finish and only when edits are disjoint. Validate each
 site's accounting; coder success is not approval. Normalize mechanical changes before re-review,
 then refresh the fingerprint and freeze one immutable snapshot. Independent smoke and review may run
 in parallel only against that identical frozen snapshot; defer all repairs until both read-only
-activities finish. Use `review_scope.py delta` for a repair delta. The final-full pass is still
-mandatory.
+activities finish. `step` builds the repair delta. Certification still needs a clean full-rank
+pass.
 
 Before dispatching a coder or applying a manual repair, call `gate --event repair-local` only when
 the persisted action authorizes it:
@@ -593,7 +620,8 @@ unique native dispatch identity (the coder R1 `data.coder_id` for an agent repai
 
 ```bash
 python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" repaired --state "$STATE" \
-  --round "$REPAIR_ATTEMPT_ROUND" --ids "$CLAIMED_IDS" --coder-id "$CODER_ID"
+  --round "$REPAIR_ATTEMPT_ROUND" --ids "$CLAIMED_IDS" --coder-id "$CODER_ID" \
+  --worktree "$WORKTREE_PATH"
 ```
 
 This records the claim and requests fresh review; coder success is not approval. For redesign,
@@ -607,9 +635,8 @@ python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" gate "${GATE_ARGS[@]}" \
 
 The gate authorizes implementation only after the plan is approved; never infer recurrence or
 boundary scope from severity. Persist every completed reviewer pass with event `review`. When its
-action is `certify`, run the required fresh final-full pass if it has not occurred on the current
-tree. Then gate `certify` with the independent reviewer ID and one disposition per blocker
-constituent:
+action is `certify` with `requires:"closure"`, gate `certify` with the independent reviewer ID and
+one disposition per open blocker constituent (carried findings need none):
 `{finding_id,constituent_id,disposition:"fixed"|"false_positive"|"uncertain",evidence,citations}`.
 An omitted or uncertain constituent blocks:
 
@@ -621,12 +648,41 @@ python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" gate "${GATE_ARGS[@]}" \
 
 The gate's next action decides whether to continue or proceed to the no-change check.
 
-**Zero findings do not imply completion.** A clean delta is repair evidence only. For a normal final
-run, keep following the gate until a fresh `final-full` pass reviews the complete current branch
-diff, all tracked and untracked files, all acceptance criteria, and all prior constituents in new
-context. It is not satisfied by a background pass, carried citations, a prior clean pass, or a coder
-result. Any source/context/contract byte change invalidates the result and requires the
-scope-appropriate review, including another final-full when final evidence changed.
+**Owner decisions.** When the gate returns `blocked` with `requires:"owner-decision"`, show the
+owner `review-status.md` and ask once. Record the answer verbatim; the ledger validates it:
+
+```bash
+python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" decide --state "$STATE" \
+  --decision continue --rounds 2 --owner "<owner's words>"
+```
+
+- `continue --rounds N`: only at the soft cap, at most once per run, N between 1 and the gap to
+  the hard cap;
+- `stop`: carries every current blocker over as a known limitation for follow-up issues;
+- `accept --ids F-…`: carries the named current blockers over;
+- `redesign --ids F-…`: one final owner-approved redesign of one invariant that recurred after its
+  redesign; a later return leaves only `accept` or `stop`.
+
+CRITICAL findings never carry over: `stop` and `accept` refuse them. In autonomous mode, return
+non-success `blocked` with the status file; never decide for the owner.
+
+**Upstream merges.** After merging or rebasing onto a newer integration branch, re-pin the review
+base instead of restarting the run:
+
+```bash
+python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" rebase --state "$STATE" \
+  --worktree "$WORKTREE_PATH" --new-base "$(git merge-base "$DEFAULT_REF" HEAD)"
+```
+
+The new base must descend from the old one and be contained in `HEAD`. Later deltas exclude files
+that only upstream changed; branch files stay in scope. Then update `REVIEW_BASE` and `GATE_ARGS`.
+
+**Zero findings do not imply completion.** A clean repair delta is repair evidence only. Keep
+following the gate until a clean full-rank pass covers the complete current branch diff, all
+tracked and untracked files, and all acceptance criteria: the first full pass when it was clean,
+otherwise a fresh `final-full`. A coder result or carried citations never satisfy it. After that,
+a source/context/contract byte change needs only a delta over the files changed since the clean
+full-rank pass; the gate records it as `changed_since` and certifies from it.
 
 **Task checkpoint mode:** when `--checkpoint-task-ids` is supplied, do not run final-full or author
 AC verdicts. Review the whole current completed-task diff on the first checkpoint (using the
@@ -718,10 +774,9 @@ before accepting; R1 success alone is insufficient. Preserve the source snapshot
 ### Step 5.5 — Final mechanical no-change gate
 
 Mechanical normalization belongs before each immutable review snapshot and before tests. After the
-successful fresh final-full pass, take a final worktree snapshot and re-apply the mechanical check.
-It must leave the source tree unchanged. If any byte changes, recompute the fingerprint, invalidate
-final citations/AC evidence, review the changed delta, then perform a new final-full pass before
-trying completion again. Do not accept a formatter-only delta as final certification.
+certifying pass, take a final worktree snapshot and re-apply the mechanical check. It must leave
+the source tree unchanged. If any byte changes, recompute the fingerprint, review the changed files
+with a delta (`step` prepares it), then try completion again.
 
 ```bash
 fingerprint_current() {
@@ -742,7 +797,7 @@ AFTER_FINGERPRINT="$(fingerprint_current)"
 
 Only identical snapshot IDs and fingerprints prove `mechanical.no_change:true`. Persist the current
 fingerprint and no-change evidence. `complete` evidence has these required fields; the gate reads
-the successful final-full pass, AC citations, and blocker closures from the ledger:
+the certifying pass, AC citations, and blocker closures from the ledger:
 
 ```json
 {
@@ -774,7 +829,7 @@ AUDIT_PUBLICATION="$(python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" publish-
 
 The operation derives the canonical story audit from the ledger-bound evidence root (fallback
 worktree), not a caller path. It takes no caller fingerprint, rows, receipt, or success flag.
-It publishes only the independent final-full AC verdicts verbatim and ledger-derived session
+It publishes only the certifying pass's AC verdicts verbatim and ledger-derived session
 statistics. Checkpoint mode publishes its session row in Step 5 and exits before this step.
 
 The canonical audit must be a single-link regular file. Reject hardlink aliases before any append,
@@ -810,6 +865,8 @@ For normal completion, present the clean-run findings to the user:
 
 - **CRITICAL and MAJOR findings** — list the verified repairs and pass count. Both open counts must
   be zero. Any surviving or regressed finding returns to Step 5.
+- **Carry-over and scope proposals** — list each carried MAJOR (with its source: review or owner)
+  and each demoted contract finding as a follow-up issue to file; they do not block.
 - **SUGGESTION findings** — list with file, line, description. The user may address these before
   `/verify` if desired; they do not block.
 - **NITPICK findings** — list with file, line, description. Purely informational.
@@ -821,7 +878,8 @@ manifest input. An `orchestrate.jsonl` or other normally untracked log is still 
 explicitly supplied as context. Never exclude or untrack audits to avoid invalidation.
 
 Tell the user: _"\<N\> criticals and \<N\> majors fixed across \<N\> passes. No blocking findings
-remain. \<N\> suggestions and \<N\> nitpicks noted above._ _Pipeline remaining: `/build-verify` →
+remain. \<N\> findings carried over to follow-up issues. \<N\> suggestions and \<N\> nitpicks
+noted above._ _Pipeline remaining: `/build-verify` →
 `/build-push-to-git` → `/build-create-pr`_ _Next: run `/build-verify` to confirm all quality gates
 pass."_
 
@@ -830,7 +888,7 @@ Return the R1 envelope from `$MAKATO_BUILD_ROOT/agents/RETURN-CONTRACT.md` with
 `errors:[]`, and
 
 ```text
-data:{passes,full_passes,delta_passes,background_passes,lens_split_passes,repair_plan_reviews,critical_count:0,major_count:0,final_review:true,input_fingerprint:<immutable reviewed SHA-256>,delivery_fingerprint:<actual live full SHA-256>,audit_transition:<verbatim publication receipt>}
+data:{passes,full_passes,delta_passes,lens_split_passes,repair_plan_reviews,critical_count:0,major_count:0,carry_over:[{id,severity,file,line,description,source}],scope_proposals:[{id,file,line,description}],final_review:true,input_fingerprint:<immutable reviewed SHA-256>,delivery_fingerprint:<actual live full SHA-256>,audit_transition:<verbatim publication receipt>}
 ```
 
 A caller must not infer success from a prose report or a coder result.
@@ -867,16 +925,16 @@ reasoning. The downstream `documentation-agent` in `makato-orchestrate` uses `bu
 authoritative verdict source to flip Issue checkboxes; a re-evaluated verdict that contradicts the
 diff-reviewer's corrupts the audit trail irrecoverably.
 
-### NEVER downgrade a correctness concern to SUGGESTION to avoid blocking — WHY: silent PR escape
+### NEVER downgrade a finding by hand — WHY: silent PR escape
 
-SUGGESTION and NITPICK are informational in both modes. Anything touching correctness, security, or
-a real failure path is MAJOR or CRITICAL and must enter the coder repair loop. See
-`references/review-criteria.md` for the classification boundary.
+SUGGESTION and NITPICK are informational in both modes. Only the merge demotes a blocker, and only
+when it lacks a concrete `blocks_because`. Anything touching correctness, security, or a real
+failure path with such a basis is MAJOR or CRITICAL. See `references/review-criteria.md`.
 
-### NEVER accept a clean delta pass as final approval — WHY: delta review cannot see unrelated defects
+### NEVER accept a clean repair delta as final approval — WHY: delta review misses unrelated defects
 
-A clean delta pass proves only the repair scope. The persisted gate must still authorize and record
-a fresh final-full review of the complete branch and all ACs before completion.
+A clean repair delta proves only the repair scope. The persisted gate certifies only a clean
+full-rank pass of the complete branch and all ACs, or a delta of everything changed since one.
 
 ### NEVER build the repair delta from `git diff` — WHY: repairs are uncommitted
 
@@ -885,11 +943,8 @@ Coder repairs and mechanical fixes stay in the working tree beside the original 
 `review_scope.py snapshot` / `delta` compare two exact working-tree states with a throw-away index
 and never touch the real index or working tree.
 
-### Resolve background findings against the current snapshot — WHY: background scope is pre-repair
+### NEVER reopen the loop for a carried finding — WHY: unbounded review
 
-The background pass reviews `PRE_REPAIR_SNAPSHOT`, which still holds the defect the coder is fixing
-in the same round. Do not count a pre-repair finding as an open live-tree blocker solely because it
-recurs in the background result. Preserve its constituent and snapshot evidence, then independently
-compare it against the current snapshot. Never discard findings by proximity or drop a whole ID
-without proving the same underlying invariant and current disposition; anything unresolved on the
-live tree remains blocking.
+A MAJOR first raised outside every repair since the first full pass is not a regression of this
+loop. It carries over to a follow-up issue, and so does an owner-accepted limitation. Reopening the
+loop for them turns every pass into a new full review of a growing branch.

@@ -97,7 +97,7 @@ by a headless caller — track via the skill's own PR when the need arises.
 | `build-simplify`            | Step 5 — per-finding approval                                                                        | Asks user to approve/reject each SIMPLIFY finding                                       | Auto-approve every `SIMPLIFY` finding (apply in Step 6). KEEP findings remain KEEP (no action). ESCALATE findings are not auto-applied — they are logged and surfaced in the R1 envelope so the PO-agent can decide whether to open a `/build-refine` session for the structural piece.                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `build-simplify`            | Step 5 — zero-findings confirmation                                                                  | Asks user to confirm zero findings                                                      | Proceed without confirmation. Log `step: "review"` with `data.zero_findings: true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `build-simplify`            | Step 7a — unverified-code-changes prompt (no test runner discovered AND ≥1 code-file change applied) | Prompts y/n before hand-off                                                             | Skip prompt entirely; emit R1 with `data.test_suite_present: false` + `data.degraded_confidence: true` so the PO-agent routes the run for elevated scrutiny. See § _No-test-runner handling in `build-simplify` is a degraded-confidence path, not a HALT_.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `build-review`              | Durable review gate and runtime                                                                      | Persist every review/repair/confirmation transition; fail closed on incomplete evidence | Identical to interactive mode; no approval bypass. `review_loop.py gate` owns decisions, persisted caps, receipts, and convergence; final-full/all-AC review plus no-change completion gate are mandatory.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `build-review`              | Durable review gate and runtime                                                                      | Persist every review/repair/confirmation transition; fail closed on incomplete evidence | Identical to interactive mode; no approval bypass. `review_loop.py gate` owns decisions, persisted caps, receipts, and convergence; a clean full-rank all-AC review plus the no-change completion gate are mandatory; the owner decides once at the soft cap.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `build-grill-with-docs`     | Step 1 — work-item-key prompt                                                                        | Asks for key                                                                            | If no arg passed: HALT `MISSING_INPUT`. If arg passed: use it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `build-grill-with-docs`     | Step 5a — alignment interview (term conflicts, fuzzy/overloaded names, ADR-worthy choices)           | Asks the user one question at a time, with a recommendation each                        | Settled or cheap-to-reverse → take the recommended option (`gate: "term-resolution"`, `default_taken: "take-recommended"`), `assumed` in `decisions.md` + `data.assumed`. Costly and unsettled → ONE batched comment on the issue (lettered options, one recommendation each), card → `Blocked`, marker `awaiting-answers-<N>.json`, R1 `partial` with `data.awaiting_answers`; this is a park, not a HALT. Human answers + moves the card to `Ready`/`In progress` → `loop` resumes. No board / no `ISSUE_NUMBER` / refused board write / round cap (`MAKATO_GRILL_MAX_QUESTION_ROUNDS`, default 3) / `MAKATO_GRILL_MODE=decide` → take the recommendation (`gate: "questions-unavailable"`). |
 | `build-grill-with-docs`     | Step 1 — ADR directory missing                                                                       | Asks which directory to use                                                             | Skip ADR writing (`gate: "adr-dir-missing"`, `default_taken: "skip-adrs"`); the decisions stay in `decisions.md`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -380,20 +380,24 @@ these identities or assert equivalence from metadata.
 `next_action` is authoritative. A timeout, coder R1, manual edit, or clean-looking reviewer response
 is never approval. HALT, budgets, approvals, and persisted caps remain enforced.
 
-Both CRITICAL and MAJOR block in manual and autonomous modes. Severity is evidence-based: CRITICAL
-requires an actual reachable behavioral regression with concrete impact and executable evidence;
-every confirmed CRITICAL gets a durable behavioral regression test. MAJOR requires a concrete
-reachable correctness-adjacent defect and targeted reproduction. Every new or unconfirmed blocking
-constituent is independently verified in a batched read-only reviewer mode on the same immutable
-snapshot, with `confirmed|rejected|uncertain`, citations, and
+CRITICAL and MAJOR findings block in manual and autonomous modes only with `blocks_because` naming
+an AC, a hard constraint, or a reproducible failure; the merge demotes others to SUGGESTION. A new
+MAJOR outside every repaired hunk since the first full pass carries over to a follow-up issue;
+CRITICAL never carries over. Severity is evidence-based: CRITICAL requires an actual reachable
+behavioral regression with concrete impact and executable evidence; every confirmed CRITICAL gets
+a durable behavioral regression test. MAJOR requires a concrete reachable correctness-adjacent
+defect and targeted reproduction. Every new or unconfirmed CRITICAL constituent is independently
+verified in a batched read-only reviewer mode on the same immutable snapshot, with
+`confirmed|rejected|uncertain`, citations, and
 `repair_scope: local|architectural|cross-boundary|unknown`. Uncertain, missing, or minority
 confirmed evidence remains blocking; no majority suppresses a finding. Only all-active-constituent
 `local` scope authorizes a bounded repair, regardless of severity. Architectural, cross-boundary, or
-unknown scope and a second unsuccessful return of the same invariant require a short reviewed plan;
-CRITICAL severity alone does not. Confirmation and repair authorization cover raw blocking
-`constituent_ids` of the latest ordinary pass, not every historical site in an aggregate invariant.
-Repaired constituents not re-raised retain their history and independent final-certification
-obligations.
+unknown scope, the first recurrence of an invariant, and five or more open blockers in one file
+require a short reviewed plan; CRITICAL severity alone does not. A second recurrence or the soft
+cap blocks for one owner decision; autonomous runs return it as `blocked` and never decide it.
+Confirmation and repair authorization cover raw blocking `constituent_ids` of the latest ordinary
+pass, not every historical site in an aggregate invariant. Repaired constituents not re-raised
+retain their history and independent closure obligations.
 
 Universal invariants require explicit input/entry/return/raise/helper/transaction/async/effect/test
 coverage and unknown-path matrices. UI state additionally covers temporal order, pending/concurrent/
@@ -401,9 +405,9 @@ late responses, state owner, navigation, and draft preservation. Unknown paths a
 is not the default fix. Keep every raw finding, site, and history; do not merge by proximity.
 Mechanical normalization occurs before freezing the immutable review snapshot. Parallel smoke and
 review are allowed only on the same identical immutable tree; do not begin repair until all
-read-only reviewers finish or have isolated snapshots. Every final run requires a fresh final-full
-review of the complete branch and all ACs, citations, independent blocker closure, and the
-mechanical no-change `complete` gate.
+read-only reviewers finish or have isolated snapshots. Every final run requires a clean full-rank
+review of the complete branch and all ACs (or a delta of everything changed since one), citations,
+independent blocker closure, and the mechanical no-change `complete` gate.
 
 After a successful source `complete` or `checkpoint` gate, publish through the ledger:
 
@@ -415,7 +419,7 @@ AUDIT_PUBLICATION="$(python3 "$MAKATO_BUILD_ROOT/shared/review_loop.py" publish-
 `review_loop.publish_audit(state_path, worktree, review_base)` and the CLI accept no caller audit
 path, fingerprint, rows, receipt, or success flag. Canonical resolution uses `spec_folder.py` beneath
 the bound evidence root's `specs` (fallback worktree), preserving target-repository audit ownership.
-Final publication copies only the persisted independent final-full AC verdicts verbatim and a
+Final publication copies only the certifying pass's persisted AC verdicts verbatim and a
 minimal ledger-derived session row; checkpoint publication writes only the session row. It is the
 only authorized post-certificate audit mutation; do not call `build-log.sh` for those terminal rows,
 exclude/untrack audits, or rebind context/contract roots.
@@ -471,8 +475,8 @@ pinned model/settings/canonical source inventory at both validated bound roots, 
 pre-change baseline tree and resolved executable/script bytes of all three adapters. The helper
 recomputes qualification, including whole-workflow cost, marginal recall, holdout coverage,
 repetitions, recovery and transport safety; report booleans cannot opt in. If qualified, duplicate
-only error-handling and state/concurrency on the first full review and first re-review. Never
-replace mandatory reviewers, independent confirmation or final-full.
+only error-handling and state/concurrency on the initial full review. Never replace mandatory
+reviewers, independent confirmation or certification.
 
 ### Durable review runtime recovery
 
@@ -500,7 +504,7 @@ subsequent state-based operations use the persisted identities, not caller redis
   the child.
 - `accept` independently revalidates the source certificate, persisted audit transition, live full
   delivery fingerprint, and durable R1 even for an already accepted result. Whole reviews require
-  final-full certification at the unchanged reviewed anchor; checkpoints require the exact published
+  full-rank certification at the unchanged reviewed anchor; checkpoints require the exact published
   delivery receipt. A syntactically valid R1 or source/delivery hash equality is insufficient.
 - Reconcile completed durable results before applying authorization for a new child. Reuse returns
   the freshly validated existing result without activation or spawn; it is not permission to launch.

@@ -1,7 +1,7 @@
 ---
 name: coder
 model: inherit
-version: "1.6.0"
+version: "1.7.0"
 description: >-
   Execute one TDD task with targeted RED/GREEN evidence, or repair blocking review or verification
   findings. Dispatched by build-implement-tdd per task, or by build-review/build-verify when repair
@@ -90,6 +90,9 @@ invariant, not the reported symptom:
   exactly one list.
 - A finding with no `sites` (every `VERIFY_FINDINGS` item, or a legacy review finding) is repaired
   as before; both site lists are then `[]`.
+- Make the smallest fix at the finding sites and their direct callers or callees. Without an
+  approved redesign plan, add no new module, migration, UI capability, or shared-platform edit, and
+  at most two new non-test files; `review_loop.py repaired --worktree` refuses a wider local repair.
 
 ### Repair phases (`REPAIR_PHASE`)
 
@@ -97,7 +100,7 @@ Optional repair inputs, all absent by default (absence preserves the single-phas
 
 | Field          | Description                                                                                                                                                                                                                                                                    |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `REPAIR_PHASE` | `plan` or `apply` (default `apply`). For review repairs, `plan` is allowed only after the persisted gate selects redesign for architectural, cross-boundary, or unknown repair scope, or a second unsuccessful return of the same invariant; severity alone never triggers it. |
+| `REPAIR_PHASE` | `plan` or `apply` (default `apply`). For review repairs, `plan` is allowed only after the persisted gate selects redesign for architectural, cross-boundary, or unknown repair scope, the first recurrence of an invariant, or a hotspot; severity alone never triggers it.    |
 
 **`REPAIR_PHASE: plan`** — design only. Make NO edits, write NO tests, create NO files, and do not
 append to `build.jsonl` (the caller logs the plan phase). Read the sources and sites as needed, then

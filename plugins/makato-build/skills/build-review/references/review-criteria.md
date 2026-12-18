@@ -39,10 +39,10 @@ Check:
 - Ordering dependencies: does the code assume inputs arrive in a particular order?
 
 **CRITICAL if:** an unhandled edge case will cause data corruption, data loss, or an unhandled
-exception visible to the end user. **MAJOR if:** the edge case is reachable on a
-real-but-lower-likelihood path and degrades behaviour (wrong-but-recoverable output, a missing guard
-masked by a current caller) without corrupting data. **SUGGESTION if:** the edge case is theoretical
-only and has no behavioural consequence on any realistically reachable path.
+exception visible to the end user. **MAJOR if:** a concrete reproduction shows the edge case is
+reachable and degrades behaviour (wrong-but-recoverable output, a missing guard masked by a current
+caller) without corrupting data. **SUGGESTION if:** the edge case is theoretical or low-likelihood
+and has no reproduction.
 
 ---
 
@@ -135,9 +135,9 @@ Check:
 Only flag improvements where the better approach is evident and not speculative. Do not suggest
 micro-optimizations unless the code is on a known hot path.
 
-**CRITICAL if:** the inefficiency will cause production failures under expected load. **MAJOR if:**
-the inefficiency degrades performance on a realistic path (an N+1 on a common code path, an O(n²)
-over user-controlled input) without causing outright failure. **SUGGESTION otherwise.**
+**CRITICAL if:** a reproduction shows the inefficiency will cause production failures under
+expected load. **MAJOR if:** an AC or NFR states the limit and the code exceeds it. **SUGGESTION
+otherwise**: an optimization never blocks on its own; it becomes a follow-up issue.
 
 ---
 
@@ -152,9 +152,9 @@ over user-controlled input) without causing outright failure. **SUGGESTION other
 
 The MAJOR tier prevents a real correctness concern from being under-rated as SUGGESTION. Missing
 audit evidence is classified by the protected invariant and demonstrated impact, not by a blanket
-audit rule. SUGGESTION is reserved for pure maintainability; anything that can change reachable
-observable behaviour is MAJOR or CRITICAL. A missing test alone leaves an AC unverified; it is not
-automatically a blocking finding.
+audit rule. SUGGESTION covers maintainability and behaviour changes without a concrete blocking
+basis: optimizations, transient UI states, and unlikely paths without a reproduction. A missing
+test alone leaves an AC unverified; it is not automatically a blocking finding.
 
 Decision order, applied in sequence:
 
@@ -162,7 +162,7 @@ Decision order, applied in sequence:
    wrong output, security exposure, data-integrity loss, or an unmet AC demonstrated by that
    behavior? → **CRITICAL**
 2. Else, is there a concrete reachable correctness/security concern or real failure path with lower
-   impact or likelihood? → **MAJOR**
+   impact or likelihood, and a `blocks_because` basis (below)? → **MAJOR**
 3. Else, would a future developer have to work harder to maintain it, with no demonstrated
    behavioral consequence? → **SUGGESTION**
 4. Else → **NITPICK**
@@ -171,6 +171,25 @@ Both CRITICAL and MAJOR block verify/push in both modes. Severity is based on ev
 reachability, never on whether a human is present or a reviewer prefers fewer blockers. A missing
 test can make an AC unverified, but does not by itself prove a runtime regression.
 
+## Blocking Basis
+
+A CRITICAL or MAJOR finding blocks only with `blocks_because: {kind, ref}`:
+
+| `kind`       | `ref`                                                         |
+| ------------ | ------------------------------------------------------------- |
+| `ac`         | the ID of an AC from `PLAN_CONTEXT` that the finding breaks   |
+| `constraint` | the hard constraint or security rule that the finding breaks  |
+| `repro`      | the concrete failing input, action, and observed wrong result |
+
+The merge demotes a finding without one, or one naming an unknown AC, to SUGGESTION. A `contract`
+finding blocks only through an AC; without one it is a scope proposal for a follow-up issue.
+Transient client state (unmount, focus, interrupted navigation, stale response, redundant fetch)
+blocks only when it persists a wrong decision, exposes data after authority loss, or loses user
+input without recovery. Report defects this diff introduced or exposed; a pre-existing defect
+outside the diff is a follow-up issue. A new MAJOR outside every repaired hunk since the first
+full pass carries over to a follow-up issue instead of reopening the loop; CRITICAL never carries
+over.
+
 ## Evidence and Confirmation
 
 Classify from observed impact and reachability, not from a category label, wording such as
@@ -178,19 +197,21 @@ Classify from observed impact and reachability, not from a category label, wordi
 downgrade for audit findings: a missing audit record is MAJOR or CRITICAL according to the protected
 invariant, consequences, and reachable paths. Both tiers block.
 
-Every new or unconfirmed blocking constituent is independently checked before repair by a separate
-read-only reviewer in a batched confirmation dispatch. For each `finding_id` + `constituent_id`,
-return exactly one status: `confirmed`, `rejected`, or `uncertain`, with reachable-path evidence,
-impact, introduction status, citations, and a `repair_scope` of `local`, `architectural`,
-`cross-boundary`, or `unknown`. A rejection needs evidence that the reported behavior is unreachable
-or already prevented by the actual caller/contract; uncertainty, unavailable reproduction, or
-disagreement remains blocking. Never use majority voting to suppress a finding. Preserve each raw
-constituent and record its rejected disposition with evidence.
+Every new or unconfirmed CRITICAL constituent is independently checked before repair by a separate
+read-only reviewer in a batched confirmation dispatch; a MAJOR goes to repair on the reviewer's own
+evidence and `repair_scope` estimate. For each `finding_id` + `constituent_id`, return exactly one
+status: `confirmed`, `rejected`, or `uncertain`, with reachable-path evidence, impact, introduction
+status, citations, and a `repair_scope` of `local`, `architectural`, `cross-boundary`, or
+`unknown`. A rejection needs evidence that the reported behavior is unreachable or already
+prevented by the actual caller/contract; uncertainty, unavailable reproduction, or disagreement
+remains blocking. Never use majority voting to suppress a finding. Preserve each raw constituent
+and record its rejected disposition with evidence.
 
 `repair_scope` is the safe boundary for a correct fix, not line count or file count. The gate may
-authorize local repair only when all active constituents are confirmed `local`; architectural,
-cross-boundary, or unknown scope requires a short independently reviewed plan. A second unsuccessful
-return of the same invariant also requires redesign. CRITICAL severity alone never requires a plan.
+authorize local repair only when all active constituents are `local`; architectural,
+cross-boundary, or unknown scope requires a short independently reviewed plan. The first
+recurrence of an invariant, or five or more open blockers in one file, also requires redesign.
+CRITICAL severity alone never requires a plan.
 
 A CRITICAL finding requires evidence of an actual reachable behavioral regression (including a
 demonstrated security, data-integrity, or unmet-AC outcome), not a hypothetical risk or missing test

@@ -6,12 +6,16 @@ recognise a finding that keeps coming back, stop when repairs no longer converge
 and split a round's repairs into file-disjoint groups:
 
     init       create (or resume) the per-story loop state file
-    lenses     should this full pass be split into parallel lens reviews?
+    lenses     should the initial full pass be split into parallel lens reviews?
     merge      merge one or more diff-reviewer R1 results into one R1 and record the pass
     repaired   record that a repair round claimed to fix finding ids
-    next       convergence decision: may another repair round start?
+    gate       persist the next transition; ``step`` also prepares the review it asks for
+    decide     record one owner decision: known limitations, a final redesign, or more rounds
+    rebase     re-pin the review base after an upstream merge or rebase
     partition  group a round's findings into file-disjoint repair groups
-    background should a background full pass of the pre-repair tree run this round?
+
+Every ledger write also refreshes ``<story>.review-status.md`` next to the state
+file, the compact view a coordinator resumes from.
 
 Input problems exit 2 with ``review-loop: <message>`` on stderr.
 """
@@ -29,7 +33,7 @@ import tempfile
 import uuid
 from collections.abc import Iterable
 from functools import wraps
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import review_audit
 import review_eval
@@ -44,8 +48,14 @@ DEFAULT_HARD_CAP = 8
 DEFAULT_MAX_GROUPS = 4
 SEVERITY_RANK = {"CRITICAL": 4, "MAJOR": 3, "SUGGESTION": 2, "NITPICK": 1}
 BLOCKING = ("CRITICAL", "MAJOR")
-REDESIGN_RECURRENCES = 2
-STOP_RECURRENCES = 3
+REDESIGN_RECURRENCES = 1
+STOP_RECURRENCES = 2
+HOTSPOT_BLOCKERS = 5
+REPAIR_MAX_NEW_FILES = 2
+# Lines around a repaired hunk that still count as the repair (moved guards, edited call sites).
+CARRY_OVER_CONTEXT = 3
+SEVERITY_POLICY = 2
+BLOCKS_BECAUSE = ("ac", "constraint", "repro")
 STATE_VERSION = 3
 _ID_PATTERN = re.compile(r"^F-(\d+)$")
 _INVARIANT_PREFIX = "I-"
@@ -259,6 +269,56 @@ def _save_state(path: str, state: dict) -> None:
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+    _write_status(path, state)
+
+
+def status_path(state_path: str) -> str:
+    return os.path.splitext(os.path.abspath(state_path))[0] + ".review-status.md"
+
+
+def _status_line(finding_id: str, record: dict) -> str:
+    site = record["sites"][0] if record.get("sites") else {"file": record.get("file") or "?", "line": "?"}
+    invariant = " ".join(str(record.get("invariant") or "").split())[:160]
+    return f"- {finding_id} {record['severity']} `{site['file']}:{site['line']}`: {invariant} (recurrences {recurrences(record)})"
+
+
+def _write_status(path: str, state: dict) -> None:
+    """Derived, human-sized view of the ledger; the JSON state stays authoritative."""
+    gate = state["gate_history"][-1] if state["gate_history"] else {}
+    latest = _latest_pass(state)
+    open_ids = sorted({finding_id for finding_id, _, _ in _unclosed_constituents(state, state.get("current_fingerprint"))}, key=_id_key)
+    carried = sorted((finding_id for finding_id, record in state["findings"].items() if _carried(record)), key=_id_key)
+    decisions = state.get("owner_decisions", [])
+    lines = [
+        f"# Review status: {state['story']}",
+        "",
+        f"- Run `{state['run_id']}`, base `{state['review_base'][:12]}`, reviewer model {state.get('reviewer_model') or 'not pinned'}",
+        f"- Next action: {gate.get('next_action', 'none')} (requires {gate.get('requires', 'none')}): {gate.get('reason', '')}",
+        f"- Repair rounds: {state['max_repair_round']}; soft cap {state['caps']['soft']} + {_owner_rounds(state)} owner rounds; hard cap {state['caps']['hard']}",
+        f"- Passes: {len(state['passes'])}; latest {latest.get('pass_id', 'none')} {latest.get('scope', '')} {latest.get('status', '')}".rstrip(),
+        "",
+        f"## Open blockers ({len(open_ids)})",
+        "",
+        *([_status_line(finding_id, state["findings"][finding_id]) for finding_id in open_ids] or ["- none"]),
+        "",
+        f"## Carry-over for follow-up issues ({len(carried)})",
+        "",
+        *([_status_line(finding_id, state["findings"][finding_id]) + f" [{state['findings'][finding_id]['carry_over']['reason']}]" for finding_id in carried] or ["- none"]),
+        "",
+        f"## Owner decisions ({len(decisions)})",
+        "",
+        *([f"- D-{entry['decision_id']} {entry['decision']} {', '.join(entry['ids']) or entry.get('rounds', '')}: {entry['owner'][:160]}" for entry in decisions] or ["- none"]),
+    ]
+    target = status_path(path)
+    handle, tmp = tempfile.mkstemp(prefix=".review-status-", suffix=".md", dir=os.path.dirname(target))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write("\n".join(lines) + "\n")
+        os.replace(tmp, target)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _initial_state(story: str, review_base: str) -> dict:
@@ -291,16 +351,22 @@ def _initial_state(story: str, review_base: str) -> dict:
 
 
 @_locked_state
-def init(path: str, story: str, review_base: str) -> dict[str, object]:
+def init(path: str, story: str, review_base: str, reviewer_model: str | None = None) -> dict[str, object]:
     """Resume only the identical ledger; never silently reset incompatible history."""
     if os.path.exists(path):
         state = _load_state(path)
         if state.get("story") != story or state.get("review_base") != review_base:
-            raise LoopError("ledger story or review base changed; explicit migration is required")
+            raise LoopError("ledger story or review base changed; use rebase for an upstream merge, otherwise explicit migration is required")
+        if reviewer_model and state.get("reviewer_model") not in (None, reviewer_model):
+            raise LoopError(f"reviewer model changed from {state['reviewer_model']} to {reviewer_model}; one pinned model reviews the whole run")
+        if reviewer_model:
+            state["reviewer_model"] = reviewer_model
         gate = _gate_decision(state, "initial", None, state.get("current_fingerprint"))
         _save_state(path, state)
         return {"state": path, "resumed": True, "next_id": state["next_id"], "run_id": state["run_id"], "gate": gate}
     state = _initial_state(story, review_base)
+    if reviewer_model:
+        state["reviewer_model"] = reviewer_model
     gate = _gate_decision(state, "initial", None, None)
     _save_state(path, state)
     return {"state": path, "resumed": False, "next_id": 1, "run_id": state["run_id"], "gate": gate}
@@ -343,12 +409,32 @@ def _constituent_id(invariant_id: str, finding: dict) -> str:
     return _digest(_CONSTITUENT_PREFIX, [invariant_id, identity])
 
 
+_CERTIFY_REQUIREMENTS = {
+    "clean re-review needs independent constituent closure": "closure",
+    "final full review is required": "final-full",
+    "the complete versioned review contract must be included in the input manifest": "contract-paths",
+    "certifying review has incomplete file, citation or reviewer scope coverage": "coverage",
+    "final per-AC verdicts and citations are incomplete or do not match expected AC ids": "ac-verdicts",
+    "mechanical no-change evidence is missing or stale": "mechanical",
+}
+
+
+def _requirement(next_action: str, reason: str) -> str:
+    """What the coordinator must supply next; only fresh-review and final-full need a reviewer pass."""
+    if next_action == "certify":
+        return _CERTIFY_REQUIREMENTS.get(reason, "final-full")
+    if next_action == "blocked":
+        return "owner-decision" if "owner" in reason else "unblock"
+    return {"review": "fresh-review", "confirm": "confirmation", "repair-local": "repair", "redesign": "repair-plan", "complete": "none"}[next_action]
+
+
 def _record_gate(state: dict, event: str, next_action: str, reason: str, fingerprint: str | None) -> dict:
     entry = {
         "gate_id": len(state["gate_history"]) + 1,
         "event": event,
         "next_action": next_action,
         "reason": reason,
+        "requires": _requirement(next_action, reason),
         "input_fingerprint": fingerprint,
         "repair_round": state["max_repair_round"],
     }
@@ -409,11 +495,12 @@ def lenses(
         if text is not None:
             changed_lines += len(text.splitlines())
     changed_files = len(tracked | set(untracked))
-    split = value == "on" or (value == "auto" and (changed_lines > SPLIT_MIN_CHANGED_LINES or changed_files > SPLIT_MIN_CHANGED_FILES))
+    # Later passes are single-reviewer deltas or one unscoped final-full; only the first pass splits.
+    split = pass_kind == "initial" and (value == "on" or (value == "auto" and (changed_lines > SPLIT_MIN_CHANGED_LINES or changed_files > SPLIT_MIN_CHANGED_FILES)))
     sample_counts = {lens: 1 for lens in LENSES}
     sampling_enabled = False
     qualification_error = binding_error
-    if value != "off" and profile == "deep" and pass_kind in ("initial", "first-rereview"):
+    if value != "off" and profile == "deep" and pass_kind == "initial":
         try:
             if sampling_state is None:
                 raise LoopError(binding_error or "sampling requires valid live bindings")
@@ -433,7 +520,7 @@ def lenses(
         except (OSError, ValueError, LoopError) as exc:
             qualification_error = str(exc)
     elif profile == "deep":
-        qualification_error = "Deep duplicate sampling is disabled in off mode and after the first re-review"
+        qualification_error = "Deep duplicate sampling is disabled in off mode and after the initial pass"
     split = split or sampling_enabled
     result: dict[str, object] = {
         "split": split,
@@ -492,7 +579,20 @@ def _site(raw: object, where: str) -> dict:
     return site
 
 
-def _validated_findings(path: str, r1: dict) -> list[dict]:
+def _blocker_gap(finding: dict, ac_ids: list[str] | None) -> str | None:
+    """Why a CRITICAL/MAJOR finding cannot block, or None when it names a concrete basis."""
+    basis = finding.get("blocks_because")
+    if not isinstance(basis, dict) or basis.get("kind") not in BLOCKS_BECAUSE or not isinstance(basis.get("ref"), str) or not basis["ref"].strip():
+        return "no blocks_because naming an AC, a hard constraint or a reproducible failure"
+    if basis["kind"] == "ac" and ac_ids and basis["ref"].strip() not in ac_ids:
+        return f"blocks_because names unknown AC {basis['ref'].strip()!r}"
+    if finding.get("category") == "contract" and basis["kind"] != "ac":
+        return "a contract finding without an AC is a scope proposal for a follow-up issue"
+    return None
+
+
+def _validated_findings(path: str, r1: dict, policy: dict | None = None) -> list[dict]:
+    """Validate one envelope as written; ``policy`` then demotes blockers without a concrete basis."""
     if r1.get("schema") != "r1":
         raise LoopError(f"{path}: schema must be 'r1'")
     if r1.get("agent") != "diff-reviewer":
@@ -566,6 +666,12 @@ def _validated_findings(path: str, r1: dict) -> list[dict]:
         raise LoopError(f"{path}: failure requires blocking findings and non-empty errors")
     if status == "success" and (blocking_count or errors):
         raise LoopError(f"{path}: success cannot contain blocking findings or errors")
+    if policy is not None:
+        for finding in findings:
+            if finding["severity"] in BLOCKING and (gap := _blocker_gap(finding, policy.get("ac_ids"))):
+                finding["demoted_from"] = finding["severity"]
+                finding["severity"] = "SUGGESTION"
+                finding["demotion_reason"] = gap
     return findings
 
 
@@ -593,6 +699,15 @@ def _known_id(finding: dict, state: dict) -> str | None:
     return value if isinstance(value, str) and value in state["findings"] else None
 
 
+def _near(site: dict, changed: dict[str, list[tuple[int, int]]]) -> bool:
+    return any(start - CARRY_OVER_CONTEXT <= site["line"] <= end + CARRY_OVER_CONTEXT for start, end in changed.get(site["file"], ()))
+
+
+def _carried(record: dict) -> bool:
+    """Carried MAJOR findings go to follow-up issues and never block; CRITICAL is never carried."""
+    return bool(record.get("carry_over")) and record.get("severity") != "CRITICAL"
+
+
 @_locked_state
 def merge(
     state_path: str,
@@ -608,21 +723,28 @@ def merge(
     expected_ac_ids: list[str] | None = None,
     contract_root: str | None = None,
     orchestrate_root: str | None = None,
+    worktree: str | None = None,
 ) -> dict:
-    """Merge validated R1 envelopes losslessly; only invariant identity groups findings."""
+    """Merge validated R1 envelopes losslessly; only invariant identity groups findings.
+
+    With ``worktree`` and snapshots, a new MAJOR whose every site lies outside the lines changed
+    since the first full pass is carried over: the earlier full review missed it, the repairs did
+    not introduce it, so it becomes a follow-up issue instead of another repair round.
+    """
     state = _load_state(state_path)
     if not isinstance(pass_number, int) or isinstance(pass_number, bool) or pass_number < 1:
         raise LoopError("pass number must be a positive integer")
     if state["passes"] and pass_number <= state["passes"][-1]["pass"]:
         raise LoopError("pass number must increase monotonically")
-    if not isinstance(after_round, int) or isinstance(after_round, bool) or after_round < 0 or (after_round < state["max_repair_round"] and scope != "background-full"):
+    if not isinstance(after_round, int) or isinstance(after_round, bool) or after_round < 0 or after_round < state["max_repair_round"]:
         raise LoopError(f"after-round cannot move behind durable repair round {state['max_repair_round']}")
-    if scope not in ("full", "delta", "final-full", "background-full"):
+    if scope not in ("full", "delta", "final-full"):
         raise LoopError(f"invalid review scope {scope!r}")
     inputs = [(path, _parse_r1(path)) for path in r1_files]
     if not inputs:
         raise LoopError("merge needs at least one R1 file")
-    validated = [(path, r1, _validated_findings(path, r1)) for path, r1 in inputs]
+    policy = {"version": SEVERITY_POLICY, "ac_ids": sorted(expected_ac_ids) if expected_ac_ids else state["expected_ac_ids"]}
+    validated = [(path, r1, _validated_findings(path, r1, policy)) for path, r1 in inputs]
     fingerprints = {value for _, r1, _ in validated if isinstance((value := r1.get("data", {}).get("input_fingerprint")), str) and value}
     if input_fingerprint:
         fingerprints.add(input_fingerprint)
@@ -633,11 +755,10 @@ def merge(
     fingerprint = next(iter(fingerprints))
     if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
         raise LoopError("review input fingerprint must be a lowercase SHA-256")
-    if state["current_fingerprint"] not in (None, fingerprint) and scope != "background-full":
+    if state["current_fingerprint"] not in (None, fingerprint):
         raise LoopError("review result is stale for the current input fingerprint")
     _bind_inputs(state, context_paths, contract_paths, evidence_root, contract_root, expected_ac_ids, orchestrate_root)
-    if scope != "background-full" or state["current_fingerprint"] is None:
-        state["current_fingerprint"] = fingerprint
+    state["current_fingerprint"] = fingerprint
     state["max_repair_round"] = max(state["max_repair_round"], after_round)
 
     entries: list[dict] = []
@@ -653,6 +774,7 @@ def merge(
                 "input_fingerprint": fingerprint,
                 "lens": r1["data"].get("lens"),
                 "envelope": r1,
+                "policy": policy,
             }
         )
         envelope_refs.append(envelope_id)
@@ -675,6 +797,14 @@ def merge(
 
     merged: list[dict] = []
     new_blocking: list[str] = []
+    carried_invariants: set[str] = set()
+    discovery = next((entry for entry in state["passes"] if entry["scope"] == "full" and entry["status"] != "partial" and entry.get("snapshot")), None)
+    repair_lines = None
+    if discovery is not None and snapshot and worktree:
+        try:
+            repair_lines = review_scope.changed_lines(worktree, discovery["snapshot"], snapshot)
+        except review_scope.ScopeError:
+            repair_lines = None  # without the repair delta every new blocker blocks
     for invariant_id, group_entries in groups.items():
         group = [entry["finding"] for entry in group_entries]
         lead = max(group, key=lambda finding: SEVERITY_RANK[finding["severity"]])
@@ -720,7 +850,7 @@ def merge(
             if entry["envelope_id"] not in constituent["envelope_ids"]:
                 constituent["envelope_ids"].append(entry["envelope_id"])
 
-        result = {key: lead.get(key) for key in ("severity", "category", "invariant", "file", "line", "evidence", "description")}
+        result = {key: lead.get(key) for key in ("severity", "category", "invariant", "file", "line", "evidence", "description", "blocks_because", "demoted_from", "demotion_reason")}
         result.update(
             {
                 "id": finding_id,
@@ -757,7 +887,16 @@ def merge(
                 "sites": result["sites"],
             }
         )
-        if result["severity"] in BLOCKING:
+        carried = (
+            result["severity"] == "MAJOR"
+            and severity == "MAJOR"
+            and (bool(record.get("carry_over")) or (not record["raised_in"] and repair_lines is not None and not any(_near(site, repair_lines) for site in sites.values())))
+        )
+        if carried:
+            record.setdefault("carry_over", {"pass": pass_number, "source": "review", "reason": "new MAJOR outside every repair since the first full pass"})
+            result["carry_over"] = True
+            carried_invariants.add(invariant_id)
+        elif result["severity"] in BLOCKING:
             if not record["raised_in"]:
                 new_blocking.append(finding_id)
             if not record["raised_in"] or record["raised_in"][-1]["pass"] != pass_number:
@@ -809,11 +948,11 @@ def merge(
         record["sites"] = result["sites"]
 
     merged.sort(key=lambda finding: (-SEVERITY_RANK[finding["severity"]], _id_key(finding["id"])))
-    blocking = [finding for finding in merged if finding["severity"] in BLOCKING]
-    counts = {severity: sum(1 for finding in merged if finding["severity"] == severity) for severity in SEVERITY_RANK}
-    summary = _retained_summary([r1 for _, r1, _ in validated])
+    blocking = [finding for finding in merged if finding["severity"] in BLOCKING and not finding.get("carry_over")]
+    counts = {severity: sum(1 for finding in merged if finding["severity"] == severity and not finding.get("carry_over")) for severity in SEVERITY_RANK}
+    summary = _retained_summary([r1 for _, r1, _ in validated], bool(blocking))
     status = summary["status"]
-    errors = [error for _, r1, _ in validated for error in r1.get("errors", [])]
+    errors = [] if status == "success" else [error for _, r1, _ in validated for error in r1.get("errors", [])]
     errors.extend(
         (
             f"{finding.get('file', finding['sites'][0]['file'] if finding['sites'] else '?')}:"
@@ -832,10 +971,21 @@ def merge(
         "input_fingerprint": fingerprint,
         **summary,
         "blocking": [finding["id"] for finding in blocking],
-        "constituent_ids": sorted({entry["constituent_id"] for entry in entries if entry["finding"]["severity"] in BLOCKING}),
+        "constituent_ids": sorted({entry["constituent_id"] for entry in entries if entry["finding"]["severity"] in BLOCKING and entry["invariant_id"] not in carried_invariants}),
+        "carry_over": [finding["id"] for finding in merged if finding.get("carry_over")],
         "new_blocking": new_blocking,
         "raw_envelope_ids": envelope_refs,
     }
+    # Post-certification edits re-certify through a delta of what changed since the clean full-rank pass.
+    certified = next((entry for entry in reversed(state["passes"]) if entry["scope"] in ("full", "final-full") and entry["status"] == "success" and entry.get("snapshot")), None)
+    if scope == "delta" and certified is not None and snapshot and worktree:
+        try:
+            pass_record["changed_since"] = {
+                "pass_id": certified["pass_id"],
+                "files": sorted({item["path"] for item in review_scope.snapshot_delta(worktree, certified["snapshot"], snapshot)}),
+            }
+        except review_scope.ScopeError:
+            pass  # without the delta since the clean full pass, certification needs a new final full pass
     state["passes"].append(pass_record)
     gate = _gate_decision(state, "review", None, state["current_fingerprint"])
     pass_record["gate"] = gate
@@ -865,6 +1015,8 @@ def merge(
             "findings": merged,
             "ac_verdicts": summary["ac_verdicts"],
             "raw_envelope_ids": envelope_refs,
+            "carry_over": pass_record["carry_over"],
+            "demoted": [{"id": finding["id"], "from": finding["demoted_from"], "reason": finding["demotion_reason"]} for finding in merged if finding.get("demoted_from")],
             "next_action": gate["next_action"],
             "gate": gate,
         },
@@ -893,14 +1045,20 @@ def _valid_citations(raw: object, where: str) -> list[dict]:
 
 
 def _unclosed_constituents(state: dict, fingerprint: str | None) -> list[tuple[str, str, dict]]:
+    # A delta since a clean full-rank pass keeps that pass's closures for files the delta did not touch.
+    latest = _latest_pass(state)
+    since = latest.get("changed_since") if fingerprint and latest.get("input_fingerprint") == fingerprint else None
+    base = next((entry for entry in state["passes"] if since and entry.get("pass_id") == since["pass_id"]), {})
+    valid = {fingerprint} | ({base["input_fingerprint"]} if base.get("input_fingerprint") else set())
     result = []
     for finding_id, record in state["findings"].items():
-        if record.get("severity") not in BLOCKING:
+        if record.get("severity") not in BLOCKING or _carried(record):
             continue
         for constituent_id, constituent in record.get("constituents", {}).items():
             latest_raise = max((item["pass"] for item in constituent.get("occurrences", [])), default=0)
+            untouched = since is not None and not {site["file"] for site in constituent.get("sites", [])} & set(since["files"])
             closure = next(
-                (entry for entry in reversed(constituent.get("closure_history", [])) if entry.get("input_fingerprint") == fingerprint),
+                (entry for entry in reversed(constituent.get("closure_history", [])) if entry.get("input_fingerprint") == fingerprint or (untouched and entry.get("input_fingerprint") in valid)),
                 {},
             )
             closed = closure.get("disposition") in ("fixed", "false_positive") and closure.get("pass", 0) >= latest_raise
@@ -943,7 +1101,11 @@ def _apply_dispositions(state: dict, event: str, evidence: dict, fingerprint: st
     if latest.get("input_fingerprint") != fingerprint:
         raise LoopError(f"{event} evidence requires a fresh review of the current input fingerprint")
     # Omitted blockers remain historical closure obligations, not current repair targets.
-    required = _current_blocking_constituents(state, latest, fingerprint) if event == "confirm" else _unclosed_constituents(state, fingerprint)
+    # Only CRITICAL constituents need confirmation; MAJOR dispositions stay optional evidence.
+    current = _current_blocking_constituents(state, latest, fingerprint)
+    permitted = current if event == "confirm" else _unclosed_constituents(state, fingerprint)
+    required = [item for item in current if state["findings"][item[0]]["severity"] == "CRITICAL"] if event == "confirm" else permitted
+    permitted_keys = {(finding_id, constituent_id) for finding_id, constituent_id, _ in permitted}
     required_keys = {(finding_id, constituent_id) for finding_id, constituent_id, _ in required}
     observed: set[tuple[str, str]] = set()
     uncertainty = []
@@ -954,7 +1116,7 @@ def _apply_dispositions(state: dict, event: str, evidence: dict, fingerprint: st
             raise LoopError(f"{where} must be an object")
         finding_id, constituent_id = item.get("finding_id"), item.get("constituent_id")
         key = (finding_id, constituent_id)
-        if key not in required_keys or key in observed:
+        if key not in permitted_keys or key in observed:
             raise LoopError(f"{where} is unknown or duplicated")
         constituent = state["findings"][finding_id]["constituents"][constituent_id]
         envelope_ids = {value for occurrence in constituent["occurrences"] for value in occurrence["envelope_ids"]}
@@ -1119,20 +1281,49 @@ def _repair_policy(
     rounds = state["max_repair_round"] - (1 if pending is not None else 0)
     soft, hard = _limits(state, soft_cap, hard_cap)
     if rounds >= hard:
-        return "blocked", "hard repair cap reached"
-    counts = [recurrences(state["findings"][finding_id]) for finding_id, _ in targets]
-    if any(count >= STOP_RECURRENCES for count in counts):
-        return "blocked", "recurring finding requires human decision"
-    if any(not _has_confirmation(constituent, fingerprint, latest["pass"]) for _, constituent in targets):
-        return "confirm", "blocker constituents need independent confirmation"
-    if rounds >= soft:
-        new = _new_blockers_by_round(state)
-        if new.get(rounds, 0) > 0 and new.get(rounds, 0) >= new.get(rounds - 1, 0):
-            return "blocked", "repair loop is not converging at the soft cap"
-    needs_plan = any(next(item for item in reversed(constituent["confirmation_history"]) if item.get("input_fingerprint") == fingerprint)["repair_scope"] != "local" for _, constituent in targets)
-    if needs_plan or any(count >= REDESIGN_RECURRENCES for count in counts):
+        return "blocked", "hard repair cap reached; the owner can only stop and carry the open MAJOR blockers over"
+    target_ids = sorted({finding_id for finding_id, _ in targets}, key=_id_key)
+    for finding_id in target_ids:
+        record = state["findings"][finding_id]
+        count = recurrences(record)
+        if "owner_redesign" in record and count > record["owner_redesign"]:
+            return "blocked", f"{finding_id} returned after the owner-approved final redesign; only an owner decision accepting a known limitation remains"
+        if count >= STOP_RECURRENCES and "owner_redesign" not in record:
+            return "blocked", f"{finding_id} recurred after its redesign; the owner decides once: accept a known limitation or approve one final redesign"
+    if any(state["findings"][finding_id]["severity"] == "CRITICAL" and not _has_confirmation(constituent, fingerprint, latest["pass"]) for finding_id, constituent in targets):
+        return "confirm", "CRITICAL blocker constituents need independent confirmation"
+    if rounds >= min(hard, soft + _owner_rounds(state)):
+        return "blocked", "soft repair cap reached; the owner decides once: stop and carry the open blockers over, or continue a bounded number of rounds"
+    hotspot = _hotspot(state, latest, targets)
+    if hotspot is not None:
+        return "redesign", f"{hotspot[1]} open blockers concentrate in {hotspot[0]}; one coherent redesign of that file replaces finding-by-finding repair"
+    if any(_repair_scope(constituent, fingerprint) != "local" for _, constituent in targets) or any(recurrences(state["findings"][finding_id]) >= REDESIGN_RECURRENCES for finding_id in target_ids):
         return "redesign", "architectural, uncertain-boundary or recurring invariant requires a reviewed plan"
-    return "repair-local", "confirmed local blockers remain within the convergence policy"
+    return "repair-local", "local blockers remain within the convergence policy"
+
+
+def _repair_scope(constituent: dict, fingerprint: str | None) -> str:
+    """The independent confirmation's scope when present, else the reviewer's own estimate."""
+    confirmed = next((item for item in reversed(constituent["confirmation_history"]) if item.get("input_fingerprint") == fingerprint), None)
+    if confirmed is not None:
+        return confirmed.get("repair_scope") or "unknown"
+    raw = constituent["occurrences"][-1]["raw_finding"] if constituent["occurrences"] else {}
+    return raw.get("repair_scope") if raw.get("repair_scope") in ("architectural", "cross-boundary", "unknown") else "local"
+
+
+def _hotspot(state: dict, latest: dict, targets: list[tuple[str, dict]]) -> tuple[str, int] | None:
+    """A file that concentrates open blockers and has not yet had its own redesign."""
+    done = {attempt.get("hotspot") for attempt in state["repair_attempts"] if attempt["pass_id"] != latest.get("pass_id")}
+    by_file: dict[str, set[str]] = {}
+    for finding_id, constituent in targets:
+        for site in constituent["sites"]:
+            by_file.setdefault(site["file"], set()).add(finding_id)
+    ranked = sorted(((len(ids), path) for path, ids in by_file.items() if len(ids) >= HOTSPOT_BLOCKERS and path not in done), key=lambda item: (-item[0], item[1]))
+    return (ranked[0][1], ranked[0][0]) if ranked else None
+
+
+def _owner_rounds(state: dict) -> int:
+    return sum(entry.get("rounds", 0) for entry in state.get("owner_decisions", []) if entry["decision"] == "continue")
 
 
 def _reserve_repair_attempt(
@@ -1166,7 +1357,11 @@ def _reserve_repair_attempt(
         "ids": ids,
         "claimed_ids": [],
         "status": "started",
+        # The branch's changed files when the round starts; repaired() measures widening against it.
+        "base_changed_files": list(state.get("current_changed_files", [])),
     }
+    if mode == "redesign" and (hotspot := _hotspot(state, latest, [(finding_id, constituent) for finding_id, _, constituent in _current_blocking_constituents(state, latest, fingerprint)])):
+        attempt["hotspot"] = hotspot[0]
     state["repair_attempts"].append(attempt)
     state["max_repair_round"] = attempt["round"]
     return attempt, None
@@ -1184,7 +1379,7 @@ def _checkpoint_scope(state: dict, worktree: str, manifest: dict, snapshot: str,
         raise LoopError(f"checkpoint scope coverage cannot be derived: {exc}") from exc
 
 
-def _retained_summary(envelopes: list[dict]) -> dict:
+def _retained_summary(envelopes: list[dict], blocking: bool) -> dict:
     """Derive certification fields only from the authoritative reviewer returns."""
     contract = [r1 for r1 in envelopes if r1["data"].get("lens") == "contract-ac"]
     if contract:
@@ -1195,7 +1390,7 @@ def _retained_summary(envelopes: list[dict]) -> dict:
         verdicts = []
     statuses = [r1["status"] for r1 in envelopes]
     return {
-        "status": "partial" if "partial" in statuses else ("failure" if "failure" in statuses else "success"),
+        "status": "partial" if "partial" in statuses else ("failure" if blocking else "success"),
         "ac_verdicts": verdicts,
         "files_reviewed": max(r1["data"]["files_reviewed"] for r1 in envelopes),
         "file_citations": [citation for r1 in envelopes for citation in r1["data"]["file_citations"]],
@@ -1223,7 +1418,7 @@ def _validate_retained_reviews(state: dict) -> None:
         for ref in refs:
             entry = raw[ref - 1]
             r1 = entry["envelope"]
-            findings.extend(_validated_findings(where, r1))
+            findings.extend(_validated_findings(where, r1, entry.get("policy")))
             if (
                 entry.get("run_id") != record["run_id"]
                 or entry.get("pass_id") != record["pass_id"]
@@ -1235,9 +1430,7 @@ def _validate_retained_reviews(state: dict) -> None:
             ):
                 raise LoopError(f"{where}: raw R1 original input binding differs")
             envelopes.append(r1)
-        summary = _retained_summary(envelopes)
-        if any(record.get(key) != value for key, value in summary.items()):
-            raise LoopError(f"{where}: cached pass summary differs from raw R1")
+        carried = set(record.get("carry_over", []))
         occurrences = []
         blocking = {}
         constituents = set()
@@ -1251,6 +1444,10 @@ def _validate_retained_reviews(state: dict) -> None:
                     item = occurrence["raw_finding"]
                     occurrences.append(item)
                     if item["severity"] in BLOCKING:
+                        if finding_id in carried:
+                            if item["severity"] == "CRITICAL":
+                                raise LoopError(f"{where}: a CRITICAL finding cannot be carried over")
+                            continue
                         constituents.add(cid)
                         blocking[finding_id] = max(blocking.get(finding_id, 0), SEVERITY_RANK[item["severity"]])
 
@@ -1260,6 +1457,9 @@ def _validate_retained_reviews(state: dict) -> None:
         if canonical(occurrences) != canonical(findings):
             raise LoopError(f"{where}: retained findings differ from raw R1")
         expected_blocking = sorted(blocking, key=lambda finding_id: (-blocking[finding_id], _id_key(finding_id)))
+        summary = _retained_summary(envelopes, bool(expected_blocking))
+        if any(record.get(key) != value for key, value in summary.items()):
+            raise LoopError(f"{where}: cached pass summary differs from raw R1")
         if record["blocking"] != expected_blocking or record["constituent_ids"] != sorted(constituents):
             raise LoopError(f"{where}: cached blocking findings differ from raw R1")
     if referenced != list(range(1, len(raw) + 1)):
@@ -1285,6 +1485,26 @@ def _review_coverage(state: dict, latest: dict, required: set[str]) -> bool:
         return False
     unscoped = len(envelopes) == 1 and envelopes[0].get("lens") is None
     return latest.get("unscoped_full") == unscoped and (unscoped or {data.get("lens") for data in envelopes} == set(LENSES))
+
+
+def _pass_clean(state: dict, entry: dict, fingerprint: str | None) -> bool:
+    """A complete pass whose blockers are all carried over or independently closed."""
+    return bool(entry) and entry.get("status") != "partial" and not _current_blocking_constituents(state, entry, fingerprint)
+
+
+def _certifying(entry: dict) -> bool:
+    """Full-rank passes certify directly; a delta certifies only on top of a retained clean full-rank pass."""
+    return entry.get("scope") in ("full", "final-full") or (entry.get("scope") == "delta" and bool(entry.get("changed_since")))
+
+
+def _certifying_coverage(state: dict, latest: dict, required: set[str]) -> bool:
+    """A delta covers what changed since its clean full-rank pass; that pass still covers the rest."""
+    if latest.get("scope") != "delta":
+        return _review_coverage(state, latest, required)
+    since = latest["changed_since"]
+    base = next((entry for entry in state["passes"] if entry["pass_id"] == since["pass_id"]), None)
+    changed = required & set(since["files"])
+    return base is not None and _review_coverage(state, latest, changed) and _review_coverage(state, base, required - changed)
 
 
 def _checkpoint_coverage(state: dict, latest: dict, scope: dict | None) -> None:
@@ -1330,12 +1550,12 @@ def _gate_decision(
                 raise LoopError("checkpoint receipt must set checkpoint_verified=true and final_review=false")
             if evidence.get("scope") != "delta" or latest.get("scope") != "delta":
                 raise LoopError("checkpoint requires a delta review")
-            if evidence.get("pass_id") != latest.get("pass_id") or latest.get("status") != "success":
+            if evidence.get("pass_id") != latest.get("pass_id") or not _pass_clean(state, latest, fingerprint):
                 raise LoopError("checkpoint evidence must reference the latest successful delta pass")
             if evidence.get("input_fingerprint") != fingerprint or latest.get("input_fingerprint") != fingerprint:
                 raise LoopError("checkpoint fingerprint is stale")
             _checkpoint_coverage(state, latest, evidence.get("checkpoint_scope"))
-            if latest.get("blocking"):
+            if _current_blocking_constituents(state, latest, fingerprint):
                 raise LoopError("checkpoint cannot pass with blocking findings")
             snapshot = evidence.get("snapshot")
             if not isinstance(snapshot, str) or not snapshot:
@@ -1369,8 +1589,8 @@ def _gate_decision(
             ):
                 raise LoopError("completion evidence requires current fingerprint and mechanical no-change evidence")
             latest = _latest_pass(state)
-            if latest.get("scope") != "final-full" or latest.get("status") != "success" or latest.get("input_fingerprint") != fingerprint:
-                raise LoopError("mechanical no-change evidence must follow a successful current final-full pass")
+            if not _certifying(latest) or not _pass_clean(state, latest, fingerprint) or latest.get("input_fingerprint") != fingerprint:
+                raise LoopError("mechanical no-change evidence must follow a successful current certifying pass")
             state["mechanical_evidence"] = {
                 "input_fingerprint": fingerprint,
                 "pass_id": latest.get("pass_id"),
@@ -1423,16 +1643,16 @@ def _gate_decision(
         action, reason = "review", "worktree changed since latest review; run a fresh review"
     elif open_constituents:
         action, reason = _repair_policy(state, latest, fingerprint, soft_cap, hard_cap)
-    elif latest.get("status") != "success":
+    elif not _pass_clean(state, latest, fingerprint):
         action, reason = "review", "latest review is not a complete successful pass"
-    elif latest.get("scope") != "final-full":
+    elif not _certifying(latest):
         action, reason = "certify", "final full review is required"
     elif latest.get("input_fingerprint") != fingerprint or not fingerprint:
         action, reason = "certify", "final review fingerprint is missing or stale"
     elif not set(review_scope.REVIEW_CONTRACT_PATHS).issubset(state.get("contract_paths", [])):
         action, reason = "certify", "the complete versioned review contract must be included in the input manifest"
-    elif not _review_coverage(state, latest, set(state.get("current_changed_files", []))):
-        action, reason = "certify", "final full pass has incomplete file, citation or reviewer scope coverage"
+    elif not _certifying_coverage(state, latest, set(state.get("current_changed_files", []))):
+        action, reason = "certify", "certifying review has incomplete file, citation or reviewer scope coverage"
     elif not _ac_complete(latest, state.get("expected_ac_ids")):
         action, reason = "certify", "final per-AC verdicts and citations are incomplete or do not match expected AC ids"
     elif (
@@ -1445,7 +1665,7 @@ def _gate_decision(
     ):
         action, reason = "certify", "mechanical no-change evidence is missing or stale"
     else:
-        action, reason = "complete", "final full review, constituent closures, AC citations, and mechanical evidence match"
+        action, reason = "complete", "certifying review, constituent closures, AC citations, and mechanical evidence match"
 
     if event == "checkpoint" and not error and not uncertainty:
         action, reason = "review", "task checkpoint verified; final review remains required"
@@ -1488,7 +1708,7 @@ def gate(
 ) -> dict:
     state = _load_state(state_path)
     if review_base != state["review_base"]:
-        result = _gate_decision(state, "blocked", {"reason": "review base changed; explicit migration is required"}, state.get("current_fingerprint"))
+        result = _gate_decision(state, "blocked", {"reason": "review base changed; run rebase for an upstream merge, otherwise explicit migration is required"}, state.get("current_fingerprint"))
         _save_state(state_path, state)
         return result
     _bind_inputs(state, context_paths, contract_paths, evidence_root, contract_root, expected_ac_ids, orchestrate_root)
@@ -1605,8 +1825,35 @@ def checkpoint_receipt(
     raise LoopError("checkpoint requires a matching published canonical audit transition")
 
 
+def _is_test(path: str) -> bool:
+    pure = PurePosixPath(path)
+    return review_scope._test_target(pure.stem) is not None or any(part in ("test", "tests", "__tests__") for part in pure.parts[:-1])
+
+
+def _repair_widening(state: dict, attempt: dict, latest: dict, worktree: str) -> str | None:
+    """How a local repair left its finding sites, their direct callers/callees and tests, if it did."""
+    sites = sorted({site["file"] for finding_id in attempt["ids"] for constituent in state["findings"][finding_id]["constituents"].values() for site in constituent["sites"]})
+    try:
+        before = set(attempt.get("base_changed_files", []))
+        added = [path for path in review_scope.changed_files(worktree, state["review_base"]) if path not in before and not _is_test(path)] if "base_changed_files" in attempt else []
+        touched = [item["path"] for item in review_scope.snapshot_delta(worktree, latest["snapshot"], review_scope.snapshot(worktree))] if latest.get("snapshot") else []
+        candidates = sorted({path for path in touched if path not in sites and not _is_test(path)})
+        callers = {item["path"] for item in review_scope.related_files(worktree, sites, candidates, max_related=len(candidates))[0]} if candidates else set()
+        callees = {path for path in candidates if path not in callers and review_scope.related_files(worktree, [path], sites, max_related=1)[0]}
+    except review_scope.ScopeError as exc:
+        raise LoopError(f"cannot measure the local repair: {exc}") from exc
+    outside = [path for path in candidates if path not in callers | callees]
+    problems = []
+    if len(added) > REPAIR_MAX_NEW_FILES:
+        problems.append(f"adds {len(added)} new non-test files ({', '.join(added[:5])})")
+    if outside:
+        problems.append(f"edits files outside its finding sites and their direct callers or callees ({', '.join(outside[:5])})")
+    return "; ".join(problems) or None
+
+
 @_locked_state
-def repaired(state_path: str, repair_round: int, ids: list[str], coder_id: str) -> dict[str, object]:
+def repaired(state_path: str, repair_round: int, ids: list[str], coder_id: str, worktree: str | None = None, plan_evidence: str | None = None) -> dict[str, object]:
+    """Record a repair claim; with ``worktree`` a local round that widened needs an approved plan."""
     state = _load_state(state_path)
     if not isinstance(coder_id, str) or not coder_id.strip():
         raise LoopError("repair claim requires the actual coder instance id")
@@ -1637,8 +1884,10 @@ def repaired(state_path: str, repair_round: int, ids: list[str], coder_id: str) 
             raise LoopError(f"{finding_id} is not a blocking finding and cannot consume a repair round")
         constituents = [constituent for item_finding, _, constituent in _unclosed_constituents(state, fingerprint) if item_finding == finding_id]
         current_constituents = [constituent for item_finding, _, constituent in _current_blocking_constituents(state, latest, fingerprint) if item_finding == finding_id]
-        if not current_constituents or any(not _has_confirmation(constituent, fingerprint, latest["pass"]) for constituent in current_constituents):
-            raise LoopError(f"{finding_id} requires independent confirmation for every current blocking constituent before repair")
+        if not current_constituents:
+            raise LoopError(f"{finding_id} is not a current blocking finding")
+        if record["severity"] == "CRITICAL" and any(not _has_confirmation(constituent, fingerprint, latest["pass"]) for constituent in current_constituents):
+            raise LoopError(f"{finding_id} requires independent confirmation for every current CRITICAL constituent before repair")
         if any(
             entry.get("reviewer_id", "").casefold() == coder_id.casefold()
             for constituent in constituents
@@ -1648,6 +1897,25 @@ def repaired(state_path: str, repair_round: int, ids: list[str], coder_id: str) 
             raise LoopError("the confirming verifier cannot also be the repair coder")
         if attempt["mode"] == "local" and recurrences(record) >= REDESIGN_RECURRENCES:
             raise LoopError(f"{finding_id} requires redesign before another local repair")
+    if worktree is not None and attempt["mode"] == "local":
+        widened = _repair_widening(state, attempt, latest, worktree)
+        if widened:
+            plan = _read_evidence(plan_evidence)
+            if plan is None:
+                raise LoopError(f"local repair {widened}; revert the out-of-scope edits and claim again, or pass --redesign-plan with an independently approved plan")
+            reviewer = plan.get("reviewer_id")
+            if (
+                plan.get("independent") is not True
+                or plan.get("approved") is not True
+                or not isinstance(reviewer, str)
+                or not reviewer.strip()
+                or reviewer.strip().casefold() in {coder_id.casefold(), "coder", "diff-reviewer"}
+                or not isinstance(plan.get("plan"), str)
+                or not plan["plan"].strip()
+            ):
+                raise LoopError("--redesign-plan needs reviewer_id, independent:true, approved:true and the plan from a reviewer other than the coder")
+            attempt["mode"] = "redesign"
+            attempt["widened"] = {"reason": widened, "plan_reviewer": reviewer.strip(), "plan": plan["plan"].strip()[:2000]}
     for finding_id in ids:
         claims = state["findings"][finding_id]["repair_claims"]
         if repair_round not in claims:
@@ -1720,23 +1988,122 @@ def partition(findings_path: str, ids: list[str], max_groups: int) -> dict[str, 
     return {"groups": [{"group": number, "ids": group["ids"], "files": sorted(group["files"])} for number, group in enumerate(groups, start=1)]}
 
 
-def background(state_path: str, repair_round: int, mode: str | None) -> dict[str, object]:
-    resolved, warning = review_scope.resolve_mode(mode if mode is not None else os.environ.get("MAKATO_REVIEW_SCOPE"))
+@_locked_state
+def owner_decision(state_path: str, decision: str, owner: str, ids: list[str] | None = None, rounds: int | None = None) -> dict[str, object]:
+    """Record one owner decision; the gate then continues from the persisted evidence."""
     state = _load_state(state_path)
-    previous = [entry for entry in state["passes"] if entry["scope"] == "background-full"]
-    if resolved == "full":
-        result: dict[str, object] = {"run": False, "reason": "legacy full mode reviews everything every pass"}
-    elif repair_round < 2:
-        result = {"run": False, "reason": "round 1 relies on the full first pass"}
-    elif not previous:
-        result = {"run": True, "reason": "first background full pass"}
-    elif previous[-1]["new_blocking"]:
-        result = {"run": True, "reason": "last background pass found new blockers"}
+    if not isinstance(owner, str) or not owner.strip():
+        raise LoopError("an owner decision needs the owner's own words")
+    ids = sorted(set(ids or []), key=_id_key)
+    unknown = [finding_id for finding_id in ids if finding_id not in state["findings"]]
+    if unknown:
+        raise LoopError(f"unknown finding id(s): {', '.join(unknown)}")
+    fingerprint = state.get("current_fingerprint")
+    latest = _latest_pass(state)
+    decisions = state.setdefault("owner_decisions", [])
+    if decision in ("accept", "stop"):
+        # Repaired findings that the latest pass did not raise again only need closure, not carry-over.
+        open_ids = sorted({finding_id for finding_id, _, _ in _current_blocking_constituents(state, latest, fingerprint)}, key=_id_key)
+        if decision == "stop":
+            if ids:
+                raise LoopError("stop carries over every open blocker and takes no ids")
+            ids = open_ids
+        if not ids or not set(ids) <= set(open_ids):
+            raise LoopError(f"{decision} applies only to open blocking findings")
+        critical = [finding_id for finding_id in ids if state["findings"][finding_id]["severity"] == "CRITICAL"]
+        if critical:
+            raise LoopError(f"CRITICAL findings cannot become known limitations: {', '.join(critical)}")
+        for finding_id in ids:
+            state["findings"][finding_id]["carry_over"] = {"pass": latest.get("pass", 0), "source": "owner", "reason": f"owner {decision}: known limitation for a follow-up issue"}
+    elif decision == "redesign":
+        if len(ids) != 1:
+            raise LoopError("redesign approves exactly one recurring finding")
+        record = state["findings"][ids[0]]
+        if "owner_redesign" in record:
+            raise LoopError(f"{ids[0]} already had its owner-approved final redesign")
+        if recurrences(record) < STOP_RECURRENCES:
+            raise LoopError(f"{ids[0]} has not recurred after its redesign; the gate still owns it")
+        record["owner_redesign"] = recurrences(record)
+    elif decision == "continue":
+        soft, hard = _limits(state)
+        if ids or isinstance(rounds, bool) or not isinstance(rounds, int) or rounds < 1 or soft + rounds > hard:
+            raise LoopError(f"continue takes only a round count between 1 and {hard - soft}")
+        if any(entry["decision"] == "continue" for entry in decisions):
+            raise LoopError("the soft cap is extended at most once; stop or accept known limitations instead")
+        if state["max_repair_round"] < soft:
+            raise LoopError("the soft repair cap has not been reached")
     else:
-        result = {"run": False, "reason": "last background pass found nothing new"}
-    if warning:
-        result["warning"] = warning
-    return result
+        raise LoopError("decision must be accept, stop, redesign or continue")
+    entry = {"decision_id": len(decisions) + 1, "decision": decision, "ids": ids, "owner": owner.strip(), "pass_id": latest.get("pass_id"), "input_fingerprint": fingerprint}
+    if decision == "continue":
+        entry["rounds"] = rounds
+    decisions.append(entry)
+    gate_result = _gate_decision(state, "review", None, fingerprint)
+    _save_state(state_path, state)
+    return {"decision": entry, "gate": gate_result}
+
+
+@_locked_state
+def rebase(state_path: str, worktree: str, new_base: str) -> dict[str, object]:
+    """Re-pin the review base after the branch absorbed upstream; findings and counters stay."""
+    state = _load_state(state_path)
+    old = state["review_base"]
+    try:
+        new = review_scope._git(worktree, "rev-parse", "--verify", f"{new_base}^{{commit}}").decode().strip()
+        upstream = review_scope._nul_split(review_scope._git(worktree, "diff", "--name-only", "--no-renames", "-z", old, new))
+    except review_scope.ScopeError as exc:
+        raise LoopError(f"cannot resolve the new review base: {exc}") from exc
+    if new == old:
+        raise LoopError("review base is unchanged")
+    for ancestor, descendant, message in ((old, new, "the new base must descend from the old review base"), (new, "HEAD", "HEAD must contain the new base; merge or rebase upstream first")):
+        try:
+            review_scope._git(worktree, "merge-base", "--is-ancestor", ancestor, descendant)
+        except review_scope.ScopeError:
+            raise LoopError(message) from None
+    state.setdefault("base_history", []).append({"from": old, "to": new, "upstream_files": upstream, "pass_id": _latest_pass(state).get("pass_id")})
+    state["review_base"] = new
+    gate_result = _gate_decision(state, "review", None, state.get("current_fingerprint"))
+    _save_state(state_path, state)
+    return {"review_base": new, "upstream_files": len(upstream), "gate": gate_result}
+
+
+def _release_checkouts(worktree: str, root: Path) -> None:
+    for path in sorted(root.glob("pass-*")) if root.is_dir() else ():
+        review_scope.release(worktree, str(path))
+
+
+def step(state_path: str, worktree: str, review_base: str, **gate_args: object) -> dict[str, object]:
+    """Gate the current input and, when a review is due, prepare its scope, snapshot and checkout.
+
+    Earlier pass checkouts are released first, so at most one materialized tree exists per ledger.
+    """
+    result = gate(state_path, "review", worktree, review_base, **gate_args)
+    root = Path(state_path).resolve().parent / "snapshots"
+    try:
+        if result["requires"] not in ("fresh-review", "final-full"):
+            if result["next_action"] == "complete":
+                _release_checkouts(worktree, root)
+            return {"gate": result}
+        state = _load_state(state_path)
+        number = state["passes"][-1]["pass"] + 1 if state["passes"] else 1
+        prior = next((entry for entry in reversed(state["passes"]) if entry["scope"] != "background-full" and entry["status"] != "partial" and entry.get("snapshot")), None)
+        delta = None
+        if not any(entry["scope"] == "full" and entry["status"] != "partial" for entry in state["passes"]):
+            scope = "full"
+        elif result["requires"] == "final-full" or prior is None:
+            scope = "final-full"
+        else:
+            scope = "delta"
+            upstream = {path for entry in state.get("base_history", []) for path in entry["upstream_files"]}
+            delta = review_scope.build_delta(worktree, state["review_base"], prior["snapshot"], upstream=upstream)
+        snapshot = delta["post_snapshot"] if delta else review_scope.snapshot(worktree)
+        path = root / f"pass-{number}"
+        _release_checkouts(worktree, root)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        review_scope.materialize(worktree, snapshot, str(path))
+    except review_scope.ScopeError as exc:
+        raise LoopError(f"cannot prepare the next review: {exc}") from exc
+    return {"gate": result, "review": {"pass": number, "scope": scope, "after_round": state["max_repair_round"], "snapshot": snapshot, "path": str(path), "delta": delta}}
 
 
 # ---------------------------------------------------------------- CLI
@@ -1765,6 +2132,7 @@ def _main(argv: list[str]) -> int:
     cmd.add_argument("--state", required=True)
     cmd.add_argument("--story", required=True)
     cmd.add_argument("--review-base", required=True)
+    cmd.add_argument("--reviewer-model", default=None, help="pin the reviewer model for the whole run")
 
     cmd = sub.add_parser("fingerprint", help="hash current review bytes and explicit context/contract files")
     cmd.add_argument("--worktree", required=True)
@@ -1792,7 +2160,7 @@ def _main(argv: list[str]) -> int:
     cmd = sub.add_parser("merge", help="merge reviewer R1 files and record the pass")
     cmd.add_argument("--state", required=True)
     cmd.add_argument("--pass", dest="pass_number", type=int, required=True)
-    cmd.add_argument("--scope", required=True, choices=("full", "delta", "final-full", "background-full"))
+    cmd.add_argument("--scope", required=True, choices=("full", "delta", "final-full"))
     cmd.add_argument("--after-round", type=int, required=True)
     cmd.add_argument("--snapshot", default=None)
     cmd.add_argument("--fingerprint", default=None)
@@ -1802,6 +2170,7 @@ def _main(argv: list[str]) -> int:
     cmd.add_argument("--contract-root", default=None)
     cmd.add_argument("--orchestrate-root", default=None)
     cmd.add_argument("--expected-ac-ids", default=None)
+    cmd.add_argument("--worktree", default=None, help="live worktree; enables carry-over and delta certification")
     cmd.add_argument("r1_files", nargs="+")
 
     cmd = sub.add_parser("repaired", help="record a repair round's claimed fixes")
@@ -1809,22 +2178,38 @@ def _main(argv: list[str]) -> int:
     cmd.add_argument("--round", dest="repair_round", type=int, required=True)
     cmd.add_argument("--ids", required=True)
     cmd.add_argument("--coder-id", required=True)
+    cmd.add_argument("--worktree", default=None, help="live worktree; measures whether a local repair widened")
+    cmd.add_argument("--redesign-plan", default=None, help="JSON evidence of an independently approved plan for a widened repair")
 
-    cmd = sub.add_parser("gate", help="persist a deterministic decision for the next review transition")
+    for name, text in (("gate", "persist a deterministic decision for the next review transition"), ("step", "gate, then prepare the snapshot, scope and checkout of a due review")):
+        cmd = sub.add_parser(name, help=text)
+        cmd.add_argument("--state", required=True)
+        if name == "gate":
+            cmd.add_argument("--event", required=True, choices=("initial", "review", "confirm", "repair-local", "redesign", "certify", "complete", "blocked", "checkpoint"))
+            cmd.add_argument("--evidence", dest="evidence_path", default=None)
+        cmd.add_argument("--worktree", required=True)
+        cmd.add_argument("--review-base", required=True)
+        cmd.add_argument("--fingerprint", dest="expected_fingerprint", default=None)
+        cmd.add_argument("--soft-cap", default=None)
+        cmd.add_argument("--hard-cap", default=None)
+        cmd.add_argument("--context-path", action="append", default=None)
+        cmd.add_argument("--contract-path", action="append", default=None)
+        cmd.add_argument("--evidence-root", default=None)
+        cmd.add_argument("--contract-root", default=None)
+        cmd.add_argument("--orchestrate-root", default=None)
+        cmd.add_argument("--expected-ac-ids", default=None)
+
+    cmd = sub.add_parser("decide", help="record one owner decision")
     cmd.add_argument("--state", required=True)
-    cmd.add_argument("--event", required=True, choices=("initial", "review", "confirm", "repair-local", "redesign", "certify", "complete", "blocked", "checkpoint"))
+    cmd.add_argument("--decision", required=True, choices=("accept", "stop", "redesign", "continue"))
+    cmd.add_argument("--owner", required=True, help="the owner's decision in their own words")
+    cmd.add_argument("--ids", default="")
+    cmd.add_argument("--rounds", type=int, default=None)
+
+    cmd = sub.add_parser("rebase", help="re-pin the review base after an upstream merge or rebase")
+    cmd.add_argument("--state", required=True)
     cmd.add_argument("--worktree", required=True)
-    cmd.add_argument("--review-base", required=True)
-    cmd.add_argument("--evidence", dest="evidence_path", default=None)
-    cmd.add_argument("--fingerprint", dest="expected_fingerprint", default=None)
-    cmd.add_argument("--soft-cap", default=None)
-    cmd.add_argument("--hard-cap", default=None)
-    cmd.add_argument("--context-path", action="append", default=None)
-    cmd.add_argument("--contract-path", action="append", default=None)
-    cmd.add_argument("--evidence-root", default=None)
-    cmd.add_argument("--contract-root", default=None)
-    cmd.add_argument("--orchestrate-root", default=None)
-    cmd.add_argument("--expected-ac-ids", default=None)
+    cmd.add_argument("--new-base", required=True)
 
     cmd = sub.add_parser("publish-audit", help="publish certificate-bound canonical review audit rows")
     cmd.add_argument("--state", required=True)
@@ -1849,11 +2234,6 @@ def _main(argv: list[str]) -> int:
     cmd.add_argument("--ids", required=True)
     cmd.add_argument("--max-groups", type=int, default=DEFAULT_MAX_GROUPS)
 
-    cmd = sub.add_parser("background", help="should a background full pass of the pre-repair tree run?")
-    cmd.add_argument("--state", required=True)
-    cmd.add_argument("--repair-round", type=int, required=True)
-    cmd.add_argument("--mode", default=None, help="delta|full; defaults to $MAKATO_REVIEW_SCOPE")
-
     args = parser.parse_args(argv)
     try:
         if args.command == "contract-paths":
@@ -1861,7 +2241,7 @@ def _main(argv: list[str]) -> int:
         elif args.command == "verify-binding":
             result = verify_binding(args.state, args.worktree, args.build_root, args.orchestrate_root)
         elif args.command == "init":
-            result: object = init(args.state, args.story, args.review_base)
+            result: object = init(args.state, args.story, args.review_base, args.reviewer_model)
         elif args.command == "fingerprint":
             result = review_scope.fingerprint(
                 args.worktree,
@@ -1902,9 +2282,10 @@ def _main(argv: list[str]) -> int:
                 expected_ac_ids=None if args.expected_ac_ids is None else _ids(args.expected_ac_ids),
                 contract_root=args.contract_root,
                 orchestrate_root=args.orchestrate_root,
+                worktree=args.worktree,
             )
         elif args.command == "repaired":
-            result = repaired(args.state, args.repair_round, _ids(args.ids), args.coder_id)
+            result = repaired(args.state, args.repair_round, _ids(args.ids), args.coder_id, args.worktree, args.redesign_plan)
         elif args.command == "gate":
             result = gate(
                 args.state,
@@ -1922,6 +2303,25 @@ def _main(argv: list[str]) -> int:
                 contract_root=args.contract_root,
                 orchestrate_root=args.orchestrate_root,
             )
+        elif args.command == "step":
+            result = step(
+                args.state,
+                args.worktree,
+                args.review_base,
+                expected_fingerprint=args.expected_fingerprint,
+                soft_cap=args.soft_cap,
+                hard_cap=args.hard_cap,
+                context_paths=args.context_path,
+                contract_paths=args.contract_path,
+                evidence_root=args.evidence_root,
+                expected_ac_ids=None if args.expected_ac_ids is None else _ids(args.expected_ac_ids),
+                contract_root=args.contract_root,
+                orchestrate_root=args.orchestrate_root,
+            )
+        elif args.command == "decide":
+            result = owner_decision(args.state, args.decision, args.owner, _ids(args.ids) if args.ids else [], args.rounds)
+        elif args.command == "rebase":
+            result = rebase(args.state, args.worktree, args.new_base)
         elif args.command == "publish-audit":
             result = publish_audit(args.state, args.worktree, args.review_base)
         elif args.command == "operational-log":
@@ -1935,10 +2335,8 @@ def _main(argv: list[str]) -> int:
                 args.worktree,
                 args.review_base,
             )
-        elif args.command == "partition":
-            result = partition(args.findings, _ids(args.ids), args.max_groups)
         else:
-            result = background(args.state, args.repair_round, args.mode)
+            result = partition(args.findings, _ids(args.ids), args.max_groups)
     except (LoopError, review_scope.ScopeError, ValueError) as exc:
         print(f"review-loop: {exc}", file=sys.stderr)
         return 2

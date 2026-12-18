@@ -47,9 +47,10 @@ def _finding(
     evidence: str | None = None,
     lens: str | None = None,
     extra_sites: tuple[tuple[str, int], ...] = (),
+    blocks_because: dict | None | bool = True,
 ) -> dict:
     sites = [{"file": file, "line": line}, *({"file": name, "line": number} for name, number in extra_sites)]
-    return {
+    finding = {
         "id": finding_id,
         "severity": severity,
         "category": "security",
@@ -61,6 +62,11 @@ def _finding(
         "evidence": evidence or f"evidence for {finding_id}",
         "description": description or f"{finding_id} violates {invariant}",
     }
+    if blocks_because is True:
+        finding["blocks_because"] = {"kind": "repro", "ref": f"concrete failing input for {finding_id}"}
+    elif blocks_because:
+        finding["blocks_because"] = blocks_because
+    return finding
 
 
 def _r1(
@@ -573,7 +579,7 @@ class GateAndRecoveryTests(LoopTestCase):
             scope="delta",
             after_round=1,
         )
-        self.assertEqual(delta["data"]["next_action"], "confirm")
+        self.assertEqual(delta["data"]["next_action"], "repair-local")
         evidence = self.disposition_evidence("confirmed")
         self.assertEqual([item["finding_id"] for item in evidence["dispositions"]], ["F-002"])
         self.assertEqual(self.gate("confirm", evidence)["next_action"], "repair-local")
@@ -615,7 +621,7 @@ class GateAndRecoveryTests(LoopTestCase):
         self.assertEqual(self.gate("complete", completion)["next_action"], "complete")
 
     def test_missing_current_confirmation_blocks_even_when_other_current_constituents_are_dismissed(self) -> None:
-        self.merge([_finding("MAJOR", "owner.py", 4, finding_id=f"raw-{number}", invariant="every write has a current owner", description=f"copy {number}") for number in range(3)])
+        self.merge([_finding("CRITICAL", "owner.py", 4, finding_id=f"raw-{number}", invariant="every write has a current owner", description=f"copy {number}") for number in range(3)])
         evidence = self.disposition_evidence("confirmed")
         for disposition in evidence["dispositions"][:2]:
             disposition["disposition"] = "false_positive"
@@ -635,32 +641,6 @@ class GateAndRecoveryTests(LoopTestCase):
         self.assertEqual(self.reserve_local()["next_action"], "repair-local")
         self.assertEqual(review_loop.repaired(self.state, 1, ["F-001"], "coder-1")["next_action"], "review")
 
-    def test_background_pass_does_not_replace_current_raw_confirmation_scope(self) -> None:
-        current = _finding("MAJOR", "auth.py", 5, finding_id="raw-current", invariant="authorization is checked")
-        self.merge([current])
-        self.merge(
-            [current, _finding("MAJOR", "caller.py", 30, finding_id="raw-background", invariant="caller owns the request")],
-            pass_number=2,
-            scope="background-full",
-        )
-        evidence = self.disposition_evidence("confirmed")
-        self.assertEqual([item["finding_id"] for item in evidence["dispositions"]], ["F-001"])
-        self.assertEqual(self.gate("confirm", evidence)["next_action"], "repair-local")
-        reserved = self.reserve_local()
-        self.assertEqual(reserved["next_action"], "repair-local")
-        self.assertEqual(reserved["repair_attempt"]["pass_id"], "P-1")
-        self.assertEqual(reserved["repair_attempt"]["ids"], ["F-001"])
-        self.assertEqual(review_loop.repaired(self.state, 1, ["F-001"], "coder-1")["next_action"], "review")
-        self.assertEqual({finding_id for finding_id, _, _ in self.open_constituents()}, {"F-001", "F-002"})
-
-        self.merge([], pass_number=3, scope="final-full", after_round=1, expected_ac_ids=["AC-1"], ac=[_ac("AC-1")])
-        closures = self.disposition_evidence("fixed")
-        missing_background = {**closures, "dispositions": [item for item in closures["dispositions"] if item["finding_id"] == "F-001"]}
-        blocked = self.gate("certify", missing_background)
-        self.assertEqual(blocked["next_action"], "blocked")
-        self.assertIn("F-002/", blocked["reason"])
-        self.assertEqual(len(self.stored()["raw_envelopes"]), 3)
-
     def test_historical_confirmer_cannot_claim_a_new_site_of_the_same_invariant(self) -> None:
         invariant = "one owner per active lease"
         self.merge([_finding("CRITICAL", "lease.py", 10, finding_id="raw-first", invariant=invariant)])
@@ -674,8 +654,8 @@ class GateAndRecoveryTests(LoopTestCase):
             after_round=1,
         )
         confirmed = self.gate("confirm", self.disposition_evidence("confirmed", reviewer_id="verifier-2"))
-        self.assertEqual(confirmed["next_action"], "repair-local")
-        self.assertEqual(self.reserve_local()["next_action"], "repair-local")
+        self.assertEqual(confirmed["next_action"], "redesign")
+        self.assertEqual(self.gate("redesign", {"input_fingerprint": self.fingerprint()})["next_action"], "redesign")
         with self.assertRaisesRegex(review_loop.LoopError, "confirming verifier"):
             review_loop.repaired(self.state, 2, ["F-001"], "verifier-1")
         self.assertEqual(review_loop.repaired(self.state, 2, ["F-001"], "coder-1")["next_action"], "review")
@@ -684,8 +664,9 @@ class GateAndRecoveryTests(LoopTestCase):
         self.merge([_finding("CRITICAL", "lease.py", 10, finding_id="raw-a", invariant="one owner per active lease")])
         identity = self.stored()["findings"]["F-001"]["invariant_id"]
         for pass_number, wording in ((2, "Active lease ownership must stay exclusive"), (3, "Never allow concurrent holders of a live lease")):
-            self.confirm_open()
-            self.assertEqual(self.reserve_local()["next_action"], "repair-local")
+            action = self.confirm_open()["next_action"]
+            self.assertEqual(action, "repair-local" if pass_number == 2 else "redesign")
+            self.assertEqual(self.gate(action, {"input_fingerprint": self.fingerprint()})["next_action"], action)
             review_loop.repaired(self.state, pass_number - 1, ["F-001"], "coder-1")
             _write(self.repo / "app.py", f"VALUE = {pass_number}\n")
             self.gate("review")
@@ -700,7 +681,9 @@ class GateAndRecoveryTests(LoopTestCase):
             self.assertEqual(record["invariant_id"], identity)
             self.assertEqual(review_loop.recurrences(record), pass_number - 1)
             self.assertEqual(len(record["constituents"]), pass_number)
-        self.assertEqual(self.confirm_open()["next_action"], "redesign")
+        blocked = self.confirm_open()
+        self.assertEqual(blocked["next_action"], "blocked")
+        self.assertEqual(blocked["requires"], "owner-decision")
         self.assertNotEqual(self.reserve_local()["next_action"], "repair-local")
 
     def test_invariant_recurrence_survives_new_raw_ids_and_sites_and_routes_to_redesign(self) -> None:
@@ -730,12 +713,12 @@ class GateAndRecoveryTests(LoopTestCase):
             self.assertEqual({item["constituent_id"] for item in evidence["dispositions"]}, current_ids)
             self.assertEqual(len(merged["data"]["findings"][0]["constituent_ids"]), pass_number)
             confirmed = self.gate("confirm", evidence)
-            self.assertEqual(confirmed["next_action"], "repair-local" if repair_round == 1 else "redesign")
+            self.assertEqual(confirmed["next_action"], "redesign" if repair_round == 1 else "blocked")
             for constituent_id, constituent in historical.items():
                 self.assertEqual(self.stored()["findings"]["F-001"]["constituents"][constituent_id], constituent)
             if repair_round == 1:
-                second = self.reserve_local()
-                self.assertEqual(second["next_action"], "repair-local")
+                second = self.gate("redesign", {"input_fingerprint": self.fingerprint()})
+                self.assertEqual(second["next_action"], "redesign")
                 review_loop.repaired(self.state, 2, ["F-001"], "coder-1")
 
         record = self.stored()["findings"]["F-001"]
@@ -745,6 +728,12 @@ class GateAndRecoveryTests(LoopTestCase):
         bypass = self.reserve_local()
         self.assertNotEqual(bypass["next_action"], "repair-local")
         self.assertEqual(len(self.stored()["repair_attempts"]), attempts_before)
+        with self.assertRaisesRegex(review_loop.LoopError, "CRITICAL findings cannot become known limitations"):
+            review_loop.owner_decision(self.state, "accept", "known limitation", ["F-001"])
+        decided = review_loop.owner_decision(self.state, "redesign", "Approve one final redesign of the lease owner.", ["F-001"])
+        self.assertEqual(decided["gate"]["next_action"], "redesign")
+        with self.assertRaisesRegex(review_loop.LoopError, "already had"):
+            review_loop.owner_decision(self.state, "redesign", "again", ["F-001"])
         redesign = self.gate("redesign", {"input_fingerprint": self.fingerprint()})
         self.assertEqual(redesign["next_action"], "redesign")
         self.assertEqual(self.stored()["repair_attempts"][-1]["mode"], "redesign")
@@ -1478,7 +1467,8 @@ class ActiveBindingTests(LoopTestCase):
             lambda: review_loop.gate(self.state, "initial", str(self.repo), self.base),
             lambda: review_loop.merge(self.state, 1, "full", 0, None, []),
             lambda: review_loop.repaired(self.state, 1, ["F-001"], "coder"),
-            lambda: review_loop.background(self.state, 1, "delta"),
+            lambda: review_loop.owner_decision(self.state, "stop", "Stop and carry the blockers over."),
+            lambda: review_loop.rebase(self.state, str(self.repo), "HEAD"),
             lambda: review_loop.publish_audit(self.state, str(self.repo), self.base),
             lambda: review_loop.operational_log(self.state, str(self.repo), {"step": "r1"}),
             lambda: review_loop.checkpoint_receipt(self.state, ["1"], "a" * 64, "P-1", str(self.repo), self.base),
@@ -1504,7 +1494,7 @@ class ActiveBindingTests(LoopTestCase):
             shutil.copytree(retired, selected)
             try:
                 with self.assertRaisesRegex(review_loop.LoopError, "bindings"):
-                    review_loop.background(self.state, 1, "delta")
+                    review_loop.owner_decision(self.state, "stop", "Stop and carry the blockers over.")
                 self.assertEqual(Path(self.state).read_bytes(), original)
             finally:
                 shutil.rmtree(selected)
@@ -1586,22 +1576,23 @@ class LensQualificationTests(LoopTestCase):
             "profile": "deep",
         }, report
 
-    def test_deep_sampling_qualification_is_verified_and_limited_to_eligible_passes(self) -> None:
+    def test_deep_sampling_qualification_is_verified_and_limited_to_the_initial_pass(self) -> None:
         arguments, _ = self.qualified_sampling()
-        for pass_kind in ("initial", "first-rereview"):
-            with self.subTest(pass_kind=pass_kind):
-                qualified = review_loop.lenses(str(self.repo), self.base, "on", pass_kind=pass_kind, **arguments)
-                self.assertTrue(qualified["sampling_enabled"], qualified.get("sampling_warning"))
-                self.assertEqual(qualified["sample_counts"]["error-handling"], 2)
-                self.assertEqual(qualified["sample_counts"]["state-concurrency"], 2)
+        qualified = review_loop.lenses(str(self.repo), self.base, "on", pass_kind="initial", **arguments)
+        self.assertTrue(qualified["sampling_enabled"], qualified.get("sampling_warning"))
+        self.assertEqual(qualified["sample_counts"]["error-handling"], 2)
+        self.assertEqual(qualified["sample_counts"]["state-concurrency"], 2)
         off = review_loop.lenses(str(self.repo), self.base, "off", **arguments)
         self.assertFalse(off["split"])
         self.assertEqual(off["lenses"], [])
         self.assertFalse(off["sampling_enabled"])
         self.assertEqual(off["sample_counts"], dict.fromkeys(review_loop.LENSES, 1))
-        later = review_loop.lenses(str(self.repo), self.base, "on", pass_kind="later", **arguments)
-        self.assertFalse(later["sampling_enabled"])
-        self.assertEqual(later["sample_counts"], dict.fromkeys(review_loop.LENSES, 1))
+        for pass_kind in ("first-rereview", "later"):
+            with self.subTest(pass_kind=pass_kind):
+                later = review_loop.lenses(str(self.repo), self.base, "on", pass_kind=pass_kind, **arguments)
+                self.assertFalse(later["split"])
+                self.assertFalse(later["sampling_enabled"])
+                self.assertEqual(later["sample_counts"], dict.fromkeys(review_loop.LENSES, 1))
 
     def test_bound_sampling_rejects_stale_report_and_active_helpers_but_ignores_decoy(self) -> None:
         arguments, report = self.qualified_sampling()
@@ -1647,19 +1638,6 @@ class LensQualificationTests(LoopTestCase):
         self.assertFalse(standard["sampling_enabled"])
         self.assertFalse(deep["sampling_enabled"])
         self.assertEqual(deep["sample_counts"]["state-concurrency"], 1)
-
-
-class BackgroundReviewTests(LoopTestCase):
-    def test_background_full_review_repeats_only_when_it_adds_new_blockers(self) -> None:
-        self.assertFalse(review_loop.background(self.state, 1, "delta")["run"])
-        self.assertFalse(review_loop.background(self.state, 3, "full")["run"])
-        self.assertTrue(review_loop.background(self.state, 2, "delta")["run"])
-
-        blocker = _finding("MAJOR", "app.py", 1, finding_id="raw-a", invariant="one writer per record")
-        self.merge([blocker], pass_number=1, scope="background-full", after_round=1)
-        self.assertTrue(review_loop.background(self.state, 2, "delta")["run"])
-        self.merge([blocker], pass_number=2, scope="background-full", after_round=2)
-        self.assertFalse(review_loop.background(self.state, 3, "delta")["run"])
 
 
 class AuditPathTests(LoopTestCase):
@@ -1760,7 +1738,6 @@ class AuditPublicationTests(LoopTestCase):
         receipt = review_loop.checkpoint_receipt(self.state, ["1"], current, "P-1", str(self.repo), self.base)
         self.assertEqual(receipt, delivered["checkpoint_receipt"])
         review_loop.operational_log(self.state, str(self.repo), {"step": "generic"})
-        review_loop.background(self.state, 1, "delta")
         review_loop.init(self.state, "GH-1", self.base)
         self.assertNotEqual(review_loop.gate(self.state, "complete", str(self.repo), self.base)["next_action"], "complete")
         state = self.stored()
@@ -2340,6 +2317,262 @@ class PartitionTests(LoopTestCase):
         finding = _finding("MAJOR", "app.py", 1, finding_id="F-001", invariant="rule")
         with self.assertRaises(review_loop.LoopError):
             review_loop.partition(self.r1_file(_r1([finding])), ["F-404"], 4)
+
+
+class ConvergenceTests(LoopTestCase):
+    """The bounded loop: concrete blockers, carry-over, local repairs, owner decisions and reuse."""
+
+    def edit(self, name: str, line: int) -> None:
+        path = self.repo / name
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines[line - 1] = f"# repaired line {line}\n"
+        path.write_text("".join(lines), encoding="utf-8")
+
+    def reviewed(self, findings: list[dict], *, pass_number: int, scope: str, after_round: int = 0, ac: list | None = None, cite: list[str] | None = None) -> dict:
+        snapshot = review_scope.snapshot(str(self.repo))
+        fingerprint = self.fingerprint()
+        cite = sorted({*review_scope.changed_files(str(self.repo), self.base), "app.py"}) if cite is None else cite
+        envelope = _r1(findings, ac=ac, input_fingerprint=fingerprint, files_reviewed=len(cite), file_citations=[{"file": path, "line": 1} for path in cite])
+        return review_loop.merge(
+            self.state,
+            pass_number,
+            scope,
+            after_round,
+            snapshot,
+            [self.r1_file(envelope)],
+            input_fingerprint=fingerprint,
+            contract_paths=self.contract_paths,
+            contract_root=str(self.build),
+            orchestrate_root=str(self.orch),
+            expected_ac_ids=["AC-1"],
+            worktree=str(self.repo),
+        )
+
+    def complete(self) -> dict:
+        fingerprint = self.fingerprint()
+        mechanical = {"before_fingerprint": fingerprint, "after_fingerprint": fingerprint, "no_change": True, "evidence": "The final mechanical checks made no worktree changes."}
+        return self.gate("complete", {"input_fingerprint": fingerprint, "mechanical": mechanical})
+
+    def closures(self) -> dict:
+        evidence = self.disposition_evidence("fixed")
+        carried = {finding_id for finding_id, record in self.stored()["findings"].items() if record.get("carry_over")}
+        evidence["dispositions"] = [item for item in evidence["dispositions"] if item["finding_id"] not in carried]
+        return evidence
+
+    def step(self) -> dict:
+        kwargs = {"contract_root": str(self.build), "orchestrate_root": str(self.orch)}
+        if not self.stored()["contract_paths"]:
+            kwargs["contract_paths"] = self.contract_paths
+        return review_loop.step(self.state, str(self.repo), self.base, **kwargs)
+
+    def ids(self, result: dict) -> dict[str, str]:
+        return {finding["invariant"]: finding["id"] for finding in result["data"]["findings"]}
+
+    def test_blockers_need_a_concrete_basis_and_contract_blockers_need_an_ac(self) -> None:
+        result = self.reviewed(
+            [
+                _finding("MAJOR", "shared.py", 10, finding_id="a", invariant="cache stays warm", blocks_because=False),
+                _finding("MAJOR", "auth.py", 10, finding_id="b", invariant="audit trail is complete", blocks_because={"kind": "ac", "ref": "AC-9"}),
+                {**_finding("MAJOR", "api.py", 10, finding_id="c", invariant="a consultant can confirm"), "category": "contract"},
+                _finding("MAJOR", "owner.py", 10, finding_id="d", invariant="tenants stay isolated", blocks_because={"kind": "constraint", "ref": "tenant isolation"}),
+            ],
+            pass_number=1,
+            scope="full",
+        )
+        severities = {finding["invariant"]: finding["severity"] for finding in result["data"]["findings"]}
+        self.assertEqual(
+            severities,
+            {"cache stays warm": "SUGGESTION", "audit trail is complete": "SUGGESTION", "a consultant can confirm": "SUGGESTION", "tenants stay isolated": "MAJOR"},
+        )
+        reasons = " | ".join(item["reason"] for item in result["data"]["demoted"])
+        self.assertIn("no blocks_because", reasons)
+        self.assertIn("unknown AC 'AC-9'", reasons)
+        self.assertIn("scope proposal", reasons)
+        self.assertEqual(result["data"]["major_count"], 1)
+        self.assertEqual(result["data"]["next_action"], "repair-local")
+        self.assertEqual(len(self.stored()["passes"][0]["blocking"]), 1)
+
+    def test_new_major_outside_the_repair_is_carried_while_regressions_and_critical_block(self) -> None:
+        first = self.reviewed([_finding("MAJOR", "shared.py", 40, finding_id="a", invariant="writes are validated")], pass_number=1, scope="full")
+        self.assertEqual(first["data"]["next_action"], "repair-local")
+        self.assertEqual(self.reserve_local()["next_action"], "repair-local")
+        self.edit("shared.py", 40)
+        review_loop.repaired(self.state, 1, ["F-001"], "coder-1", str(self.repo))
+        self.gate("review")
+        second = self.reviewed(
+            [
+                _finding("MAJOR", "shared.py", 42, finding_id="b", invariant="the repaired guard rejects empty input"),
+                _finding("MAJOR", "auth.py", 20, finding_id="c", invariant="session refresh is debounced"),
+                _finding("CRITICAL", "caller.py", 20, finding_id="d", invariant="tenant id never comes from the client"),
+            ],
+            pass_number=2,
+            scope="delta",
+            after_round=1,
+        )
+        ids = self.ids(second)
+        self.assertEqual(second["data"]["carry_over"], [ids["session refresh is debounced"]])
+        self.assertEqual(set(self.stored()["passes"][-1]["blocking"]), {ids["the repaired guard rejects empty input"], ids["tenant id never comes from the client"]})
+        self.assertEqual(second["data"]["next_action"], "confirm")
+        self.assertIn("Carry-over for follow-up issues (1)", Path(review_loop.status_path(self.state)).read_text(encoding="utf-8"))
+
+    def test_five_open_blockers_in_one_file_route_to_one_file_redesign(self) -> None:
+        result = self.reviewed([_finding("MAJOR", "module.py", 10 * number + 1, finding_id=f"h{number}", invariant=f"module rule {number}") for number in range(5)], pass_number=1, scope="full")
+        self.assertEqual(result["data"]["next_action"], "redesign")
+        self.assertIn("module.py", self.stored()["gate_history"][-1]["reason"])
+        reserved = self.gate("redesign", {"input_fingerprint": self.fingerprint()})
+        self.assertEqual(reserved["next_action"], "redesign")
+        self.assertEqual(reserved["repair_attempt"]["hotspot"], "module.py")
+
+    def test_local_repair_that_widens_needs_an_independently_approved_plan(self) -> None:
+        self.reviewed([_finding("MAJOR", "shared.py", 40, finding_id="a", invariant="writes are validated")], pass_number=1, scope="full")
+        self.reserve_local()
+        self.edit("shared.py", 40)
+        self.edit("api.py", 5)
+        with self.assertRaisesRegex(review_loop.LoopError, "outside its finding sites.*api.py"):
+            review_loop.repaired(self.state, 1, ["F-001"], "coder-1", str(self.repo))
+        plan = self.dir / "plan.json"
+        plan.write_text(json.dumps({"reviewer_id": "coder-1", "independent": True, "approved": True, "plan": "Validate in api.py."}), encoding="utf-8")
+        with self.assertRaisesRegex(review_loop.LoopError, "other than the coder"):
+            review_loop.repaired(self.state, 1, ["F-001"], "coder-1", str(self.repo), str(plan))
+        plan.write_text(json.dumps({"reviewer_id": "planner-1", "independent": True, "approved": True, "plan": "Validate in api.py."}), encoding="utf-8")
+        self.assertEqual(review_loop.repaired(self.state, 1, ["F-001"], "coder-1", str(self.repo), str(plan))["next_action"], "review")
+        attempt = self.stored()["repair_attempts"][-1]
+        self.assertEqual(attempt["mode"], "redesign")
+        self.assertIn("api.py", attempt["widened"]["reason"])
+
+    def test_soft_cap_asks_the_owner_once_and_a_final_full_never_restarts_the_loop(self) -> None:
+        first = self.reviewed([_finding("MAJOR", "shared.py", 10, finding_id="a", invariant="first rule")], pass_number=1, scope="full")
+        self.assertEqual(self.reserve_local(soft_cap="1")["next_action"], "repair-local")
+        self.edit("shared.py", 10)
+        review_loop.repaired(self.state, 1, [self.ids(first)["first rule"]], "coder-1")
+        self.gate("review")
+        second = self.reviewed([_finding("MAJOR", "shared.py", 11, finding_id="b", invariant="second rule")], pass_number=2, scope="delta", after_round=1)
+        capped = self.stored()["gate_history"][-1]
+        self.assertEqual((capped["next_action"], capped["requires"]), ("blocked", "owner-decision"))
+        with self.assertRaisesRegex(review_loop.LoopError, "between 1 and"):
+            review_loop.owner_decision(self.state, "continue", "Many more rounds.", rounds=99)
+        self.assertEqual(review_loop.owner_decision(self.state, "continue", "One more round, then stop.", rounds=1)["gate"]["next_action"], "repair-local")
+        with self.assertRaisesRegex(review_loop.LoopError, "at most once"):
+            review_loop.owner_decision(self.state, "continue", "Again.", rounds=1)
+        self.reserve_local()
+        self.edit("shared.py", 11)
+        review_loop.repaired(self.state, 2, [self.ids(second)["second rule"]], "coder-1")
+        self.gate("review")
+        third = self.reviewed([_finding("MAJOR", "shared.py", 12, finding_id="c", invariant="third rule")], pass_number=3, scope="delta", after_round=2)
+        self.assertEqual(self.stored()["gate_history"][-1]["requires"], "owner-decision")
+        stopped = review_loop.owner_decision(self.state, "stop", "Stop here; file the rest as follow-up issues.")
+        self.assertEqual(stopped["decision"]["ids"], [self.ids(third)["third rule"]])
+        self.assertEqual(stopped["gate"]["requires"], "closure")
+        self.assertEqual(self.gate("certify", self.closures())["requires"], "final-full")
+        final = self.reviewed([_finding("MAJOR", "auth.py", 30, finding_id="d", invariant="late unrelated rule")], pass_number=4, scope="final-full", after_round=2, ac=[_ac("AC-1")])
+        self.assertEqual(final["data"]["carry_over"], [self.ids(final)["late unrelated rule"]])
+        self.assertEqual(final["data"]["next_action"], "certify")
+        self.assertEqual(self.complete()["next_action"], "complete")
+        self.assertLessEqual(len(self.stored()["passes"]), 6)
+        status = Path(review_loop.status_path(self.state)).read_text(encoding="utf-8")
+        self.assertIn("D-2 stop", status)
+        self.assertIn("Carry-over for follow-up issues (2)", status)
+
+    def test_hotspot_and_recurrence_shaped_run_converges_and_a_test_edit_needs_only_a_delta(self) -> None:
+        self.edit("app.py", 1)
+        hotspot = [_finding("MAJOR", "module.py", 10 * number + 1, finding_id=f"h{number}", invariant=f"module rule {number}") for number in range(5)]
+        first = self.reviewed(
+            [
+                *hotspot,
+                _finding("MAJOR", "shared.py", 40, finding_id="s", invariant="writes are validated"),
+                {**_finding("MAJOR", "api.py", 9, finding_id="o", invariant="batch the reads", blocks_because=False), "category": "optimization"},
+            ],
+            pass_number=1,
+            scope="full",
+        )
+        self.assertEqual(first["data"]["major_count"], 6)
+        reserved = self.gate("redesign", {"input_fingerprint": self.fingerprint()})
+        for number in range(5):
+            self.edit("module.py", 10 * number + 1)
+        self.edit("shared.py", 40)
+        review_loop.repaired(self.state, 1, reserved["repair_attempt"]["ids"], "coder-1")
+        self.gate("review")
+        second = self.reviewed(
+            [_finding("MAJOR", "shared.py", 41, finding_id="s2", invariant="writes are validated"), _finding("MAJOR", "owner.py", 30, finding_id="n", invariant="owner badge refreshes")],
+            pass_number=2,
+            scope="delta",
+            after_round=1,
+        )
+        self.assertEqual(second["data"]["next_action"], "redesign")
+        self.assertEqual(second["data"]["carry_over"], [self.ids(second)["owner badge refreshes"]])
+        self.gate("redesign", {"input_fingerprint": self.fingerprint()})
+        self.edit("shared.py", 41)
+        review_loop.repaired(self.state, 2, [self.ids(second)["writes are validated"]], "coder-1")
+        self.gate("review")
+        self.assertEqual(self.reviewed([], pass_number=3, scope="delta", after_round=2)["data"]["next_action"], "certify")
+        self.assertEqual(self.gate("certify", self.closures())["requires"], "final-full")
+        self.reviewed([], pass_number=4, scope="final-full", after_round=2, ac=[_ac("AC-1")])
+        self.assertEqual(self.complete()["next_action"], "complete")
+
+        _write(self.repo / "test_app.py", "def test_value():\n    assert __import__('app').VALUE == 1\n")
+        self.assertEqual(self.gate("review")["requires"], "fresh-review")
+        self.reviewed([], pass_number=5, scope="delta", after_round=2, ac=[_ac("AC-1")], cite=["test_app.py"])
+        self.assertEqual(self.stored()["passes"][-1]["changed_since"], {"pass_id": "P-4", "files": ["test_app.py"]})
+        self.assertEqual(self.complete()["next_action"], "complete")
+        self.assertLessEqual(len(self.stored()["passes"]), 6)
+
+    def test_clean_full_pass_certifies_without_another_final_full(self) -> None:
+        self.edit("shared.py", 5)
+        self.assertEqual(self.reviewed([], pass_number=1, scope="full", ac=[_ac("AC-1")])["data"]["next_action"], "certify")
+        self.assertEqual(self.complete()["next_action"], "complete")
+
+    def test_step_prepares_one_checkout_per_due_review_and_releases_it_at_completion(self) -> None:
+        self.edit("shared.py", 5)
+        first = self.step()["review"]
+        self.assertEqual((first["pass"], first["scope"]), (1, "full"))
+        self.assertTrue(Path(first["path"], "shared.py").is_file())
+        self.reviewed([_finding("MAJOR", "shared.py", 40, finding_id="a", invariant="writes are validated")], pass_number=1, scope="full")
+        waiting = self.step()
+        self.assertNotIn("review", waiting)
+        self.assertEqual(waiting["gate"]["requires"], "repair")
+        self.reserve_local()
+        self.edit("shared.py", 40)
+        review_loop.repaired(self.state, 1, ["F-001"], "coder-1")
+        second = self.step()["review"]
+        self.assertEqual((second["pass"], second["scope"]), (2, "delta"))
+        self.assertEqual([item["path"] for item in second["delta"]["files"]], ["shared.py"])
+        self.assertFalse(Path(first["path"]).exists())
+        self.reviewed([], pass_number=2, scope="delta", after_round=1)
+        self.gate("certify", self.closures())
+        final = self.step()["review"]
+        self.assertEqual((final["pass"], final["scope"]), (3, "final-full"))
+        self.reviewed([], pass_number=3, scope="final-full", after_round=1, ac=[_ac("AC-1")])
+        self.complete()
+        self.assertEqual(self.step()["gate"]["next_action"], "complete")
+        self.assertFalse(Path(final["path"]).exists())
+
+    def test_rebase_repins_the_base_only_to_an_upstream_descendant_contained_in_head(self) -> None:
+        _git(self.repo, "checkout", "-qb", "feature")
+        self.edit("shared.py", 5)
+        _git(self.repo, "commit", "-qam", "branch change")
+        _git(self.repo, "checkout", "-q", "main")
+        _write(self.repo / "upstream.py", "UPSTREAM = 1\n")
+        _git(self.repo, "add", "upstream.py")
+        _git(self.repo, "commit", "-qm", "upstream change")
+        upstream = _git(self.repo, "rev-parse", "HEAD")
+        _git(self.repo, "checkout", "-q", "feature")
+        with self.assertRaisesRegex(review_loop.LoopError, "HEAD must contain"):
+            review_loop.rebase(self.state, str(self.repo), upstream)
+        _git(self.repo, "merge", "-q", "--no-edit", "main")
+        with self.assertRaisesRegex(review_loop.LoopError, "unchanged"):
+            review_loop.rebase(self.state, str(self.repo), self.base)
+        result = review_loop.rebase(self.state, str(self.repo), upstream)
+        self.assertEqual((result["review_base"], result["upstream_files"]), (upstream, 1))
+        self.assertEqual(self.stored()["base_history"], [{"from": self.base, "to": upstream, "upstream_files": ["upstream.py"], "pass_id": None}])
+        with self.assertRaisesRegex(review_loop.LoopError, "descend"):
+            review_loop.rebase(self.state, str(self.repo), self.base)
+        self.assertIn("rebase", self.gate("review")["reason"])
+
+    def test_one_pinned_reviewer_model_serves_the_whole_run(self) -> None:
+        review_loop.init(self.state, "GH-1", self.base, "model-a")
+        review_loop.init(self.state, "GH-1", self.base, "model-a")
+        with self.assertRaisesRegex(review_loop.LoopError, "reviewer model changed from model-a to model-b"):
+            review_loop.init(self.state, "GH-1", self.base, "model-b")
 
 
 if __name__ == "__main__":
