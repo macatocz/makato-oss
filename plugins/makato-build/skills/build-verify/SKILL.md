@@ -10,7 +10,7 @@ description: >-
   PO-agent) or interactive. Use after review, before push-to-git. Triggers:
   verify, quality-gate, all-gates, build-pass, tests-pass, lint-clean,
   coverage-check, gate-pipeline, run-verify.
-version: "1.18.0"
+version: "1.19.0"
 argument-hint: "[work-item-key]"
 allowed-tools: [Bash, Read]
 ---
@@ -737,23 +737,30 @@ This gate is **advisory only** — it never fails the build (NFR-R2).
 
 #### 9a — Compute `skills_expected`
 
-Resolve the final git diff using `skill-bundles.yml` / `inject-skills`:
+Resolve the final diff — committed, uncommitted and untracked changes since `REVIEW_BASE`,
+because verify runs before `build-push-to-git` commits — using `skill-bundles.yml` /
+`inject-skills`:
 
 ```bash
-# collect changed files on the branch
-git diff --name-only origin/main...HEAD > /tmp/changed_files.txt
-# resolve expected skills via inject-skills
-python3 "$MAKATO_BUILD_ROOT/shared/inject_skills.py" --files /tmp/changed_files.txt
+(cd "$WORKTREE_PATH" && { git diff --name-only --diff-filter=d "$REVIEW_BASE"; git ls-files --others --exclude-standard; } | sort -u) > /tmp/changed_files.txt
+python3 "$MAKATO_BUILD_ROOT/shared/inject_skills.py" --root "$MAKATO_BUILD_ROOT" \
+  --target-repo "$WORKTREE_PATH" --files /tmp/changed_files.txt
 ```
 
-The result is `skills_expected`: the ordered, deduplicated list of skills the changed
-files should have triggered.
+Its `skills_expected` field is the ordered, deduplicated list of skills the changed files
+should have triggered.
 
 #### 9b — Read the skill passport and compute `skills_invoked_transitively`
 
-Read `specs/<key>-*/skill-passport.json` for the current run. Call `compute_rollup` from
-`"$MAKATO_BUILD_ROOT/shared/skill_passport.py"` to compute `skills_invoked_transitively`
-— the flat union of all skill nodes in the passport tree.
+The routed agents (`coder`, `sensor-fixer`) append one node per dispatch to
+`$SPEC_FOLDER/skill-passport.json`. Read the flat union of their skills, as bare ids:
+
+```bash
+python3 "$MAKATO_BUILD_ROOT/shared/skill_passport.py" invoked --dir "$SPEC_FOLDER"
+```
+
+Exit 1 means no valid passport: the file is absent (the "no passport" note below) or present
+but unreadable (the race warning below).
 
 **When no passport exists** (the session predates F3, or the agent opted out of F4
 telemetry): emit a "skill usage tracking skipped" note to `build.jsonl` and proceed:

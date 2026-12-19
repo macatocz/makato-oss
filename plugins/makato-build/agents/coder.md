@@ -1,7 +1,7 @@
 ---
 name: coder
 model: inherit
-version: "1.7.0"
+version: "1.8.0"
 description: >-
   Execute one TDD task with targeted RED/GREEN evidence, or repair blocking review or verification
   findings. Dispatched by build-implement-tdd per task, or by build-review/build-verify when repair
@@ -659,6 +659,22 @@ Fields:
 
 This instruction applies only when `skill_routing` is not disabled in this agent's frontmatter. This
 is a voluntary best-effort emit — do not fail or halt if the append fails.
+
+### Skill passport (F3)
+
+Before emitting R1, append this dispatch's node to the run's skill passport, which `build-verify`
+Step 9 compares with the skills the final diff expects. Pass one `--skill` per skill you actually
+invoked in this dispatch (recommended or otherwise, as `plugin:skill-id`); with none, still write
+the node without `--skill`:
+
+```bash
+python3 "$MAKATO_BUILD_ROOT/shared/skill_passport.py" write --dir "$(dirname "$JSONL_PATH")" \
+  --agent-file "$MAKATO_BUILD_ROOT/agents/coder.md" --agent coder --task-id "task-$TASK_INDEX" \
+  --skill <plugin:skill-id> ...
+```
+
+The helper skips the write when this agent opts out of skill routing. Best-effort, like the log
+above: never fail or halt if it fails.
 
 ## See also
 
