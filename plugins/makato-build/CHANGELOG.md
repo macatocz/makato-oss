@@ -10,6 +10,17 @@ here on merge to main; release-please will date and version them at the next rel
 
 ## [Unreleased]
 
+### Fixed — skill passport is written and read (build-verify 1.19.0, coder 1.8.0, sensor-fixer 1.2.0)
+
+- **Writer wired.** `shared/skill_passport.py` gains a `write` CLI. `coder` and `sensor-fixer`
+  append one node per dispatch before R1, so `skill-passport.json` exists for every run with a
+  routed agent; agents with `skill_routing: disabled` are skipped. Previously no agent called
+  `write_passport`, so build-verify Step 9 always reported "no passport found".
+- **Step 9 commands run.** 9a passes the required `--root` and `--target-repo` and diffs the
+  uncommitted working tree against `REVIEW_BASE` instead of `origin/main...HEAD`; 9b reads the
+  passport with `skill_passport.py invoked`, which reports bare skill ids to match
+  `skill-bundles.yml`.
+
 ### Changed — bounded build-review convergence (build-review 1.13.0, diff-reviewer 1.8.0)
 
 - **Blocking basis.** A CRITICAL/MAJOR finding blocks only with `blocks_because` naming an AC, a

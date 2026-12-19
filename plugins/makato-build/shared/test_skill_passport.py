@@ -13,12 +13,15 @@ Covers:
   - compute_rollup injects transitively-invoked skills into nodes
   - latency benchmark: compute_rollup on 5-level tree < 20 ms
   - integration: opt-out agents (skill_routing: disabled) do NOT write passport
+  - CLI: agents' write, opt-out gate, and Step 9b's invoked read with bare ids
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import fcntl
+import io
 import json
 import sys
 import tempfile
@@ -32,6 +35,7 @@ if str(_HERE) not in sys.path:
 
 from skill_passport import (  # noqa: E402
     PassportNode,
+    _main,
     compute_rollup,
     read_passport,
     skills_invoked_transitively,
@@ -350,6 +354,45 @@ class TestSkillRoutingOptOutIntegration(unittest.TestCase):
             read_passport(tmp),
             "Passport file must not exist — opt-out agents must not trigger writes",
         )
+
+
+class TestCli(unittest.TestCase):
+    """The routed agents write through the CLI; build-verify Step 9b reads through it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def _agent(self, frontmatter: str) -> Path:
+        path = self.tmp / "agent.md"
+        path.write_text(f"---\nname: coder\n{frontmatter}---\n# Agent\n", encoding="utf-8")
+        return path
+
+    def _write(self, agent_file: Path, task: str, *skills: str) -> int:
+        argv = ["write", "--dir", str(self.tmp), "--agent-file", str(agent_file), "--agent", "coder", "--task-id", task]
+        for skill in skills:
+            argv += ["--skill", skill]
+        return _main(argv)
+
+    def _invoked(self) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = _main(["invoked", "--dir", str(self.tmp)])
+        return code, out.getvalue()
+
+    def test_invoked_unions_bare_ids_across_agent_writes(self):
+        agent = self._agent("")
+        self.assertEqual(self._write(agent, "task-1", "makato-tech:fastapi", "makato-build:build-fix-types"), 0)
+        self.assertEqual(self._write(agent, "task-2", "fastapi"), 0)
+        self.assertEqual(self._write(agent, "task-3"), 0)
+
+        self.assertEqual(len(read_passport(self.tmp)["sessions"]), 3)
+        self.assertEqual(self._invoked(), (0, '["build-fix-types", "fastapi"]\n'))
+
+    def test_opted_out_agent_writes_nothing_and_invoked_reports_absence(self):
+        self.assertEqual(self._write(self._agent("skill_routing: disabled\n"), "task-1", "fastapi"), 0)
+
+        self.assertIsNone(read_passport(self.tmp))
+        self.assertEqual(self._invoked(), (1, ""))
 
 
 if __name__ == "__main__":

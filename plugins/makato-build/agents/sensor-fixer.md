@@ -1,6 +1,6 @@
 ---
 name: sensor-fixer
-version: "1.1.0"
+version: "1.2.0"
 description: >-
   Outer loop that reads parsed sensor findings, runs a batched
   deterministic-autofix pre-pass (Phase 0) for routes with action
@@ -296,6 +296,16 @@ When `CI_CONTEXT` is present, the row includes the advisory context:
 `repair_hint_present` is `true` when the finding carried a `repair_hint` that was forwarded
 in the dispatch bundle, `false` when the field was absent. Always included in the row so
 the audit trail captures the enrichment rate across all dispatches.
+
+**Skill passport (F3):** before emitting R1, append one node for this dispatch, with one
+`--skill` per skill you invoked (`RECOMMENDED_SKILLS` you consulted, `plugin:skill-id`; none →
+no `--skill`). Best-effort: never fail or halt if the write fails.
+
+```bash
+python3 "$MAKATO_BUILD_ROOT/shared/skill_passport.py" write --dir "$SPEC_FOLDER" \
+  --agent-file "$MAKATO_BUILD_ROOT/agents/sensor-fixer.md" --agent sensor-fixer \
+  --task-id "sensors-$SPEC_KEY" --skill <plugin:skill-id> ...
+```
 
 ## R1 return envelope
 
