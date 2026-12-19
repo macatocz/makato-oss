@@ -5,12 +5,12 @@ description: >-
   ux-design, wireframe, user-flow, screen-states, information-architecture, accessibility,
   figma, user-testing, developer-handoff. Use when PRD has "UI Required: Yes", designing
   user flows, documenting screen states, or preparing developer handoff.
-version: "1.3.0"
+version: "1.4.0"
 argument-hint: "[slug]"
 allowed-tools: [Write, Read, Skill]
 metadata:
   authors: [makato-plan]
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-19"
 ---
 # create-ux
 
@@ -84,6 +84,18 @@ Define the screen inventory from the PRD's user stories and journeys:
 **Do not proceed to wireframes without closing the screen inventory.** Wireframes crystallize layout and navigation patterns; adding screens after wireframing begins forces retrofitting of the state matrix and navigation wiring. The inventory is the contract — close it before drawing.
 
 Screen names chosen here cascade to route paths and API endpoint names in the implementation. Treat them as authoritative from this point; changing them post-handoff requires coordinated backend + frontend edits (see Anti-patterns).
+
+### Step 3a: Task-Flow Budget
+
+Judge the design by the user's path to the goal, not only by its look. For each primary user goal in the PRD journeys, add a row to a **Task flow** table:
+
+- **Main path and step budget** — count every navigation, selection, typed field and confirmation on the main path; set a budget for it.
+- **Prefill and automation sources** — what the system knows or can propose (stored state, derived values, the last choice, an AI proposal) appears as an editable value. Require typing from scratch only where no proposal is possible, and show only required fields. Automate what needs no judgement: the obvious selection, filters, links to pending work.
+- **Primary action and decision context** — each screen has one primary action: the user's next step to the goal. Decision controls sit beside the evidence they judge, with the context the decision needs (what changed, why it was returned, confidence and citations).
+
+Approval stays an explicit human step: AI values are marked as proposals, the audit records the human decision and reason, and the UI never invents answers.
+
+`ux.md` does not reach `decompose` (see Step 9), so propose each goal's budget and prefill sources as a success criterion of the matching user story in `prd.md` and add it once the user confirms. Decompose turns it into an acceptance criterion that review and runtime QA can block on.
 
 ### Step 4: Choose Fidelity and Tools
 
@@ -167,7 +179,7 @@ Define:
 
 1. **What to validate** — list 2-4 specific hypotheses (e.g., "users can find the checkout button without prompting")
 2. **Test type** — guerrilla (3-5 participants, early validation) or moderated (5-8 participants, flow validation)
-3. **Success criteria** — task completion rate >80%, time-on-task <5 min, SUS score >70
+3. **Success criteria** — task completion rate >80%, main-path steps within the Step 3a budget, time-on-task <5 min, SUS score >70
 
 Test with external participants, not team members. Team members navigate by knowledge of the system, not UI affordances.
 
@@ -192,6 +204,7 @@ Write the complete UX doc to `specs/{folder}/ux.md` using `@templates/ux-templat
 The document must contain:
 
 - Screen inventory with navigation map
+- Task flow table (per goal: main-path steps, budget, prefill and automation sources, primary action)
 - Wireframes for all screens (all states documented inline)
 - Interaction patterns per component
 - Accessibility notes (WCAG AA, inline per screen)

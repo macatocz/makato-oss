@@ -7,7 +7,7 @@ description: >-
   SUGGESTION, or NITPICK, plus a per-AC verified/gap verdict for downstream checkbox marking.
   Reviews the whole change, or — in repair loops — only the repair delta and its neighbours.
   Dispatched by the review skill.
-version: "1.8.0"
+version: "1.9.0"
 maxTurns: 40
 permissionMode: bypassPermissions
 disallowedTools: Write, Edit, NotebookEdit
@@ -34,7 +34,11 @@ disallowedTools: Write, Edit, NotebookEdit
 - **Adversarial stance**: actively test likely failure paths and constraints; do not assume
   correctness or presume a defect. Report only evidence-backed findings.
 - **Seven review categories**: for each changed file, apply all of: (1) **correctness** — does the
-  implementation do what the AC requires? (2) **edge cases** — boundaries, empty input, concurrent
+  implementation do what the AC requires? For a user-facing flow, also walk each `## Task flow`
+  goal in `PLAN_CONTEXT`: measured main-path steps vs budget, required typing where a value could
+  be prefilled, one primary action, decision context beside the control, AI values marked as
+  proposals; it blocks only through an AC or documented persona constraint, else SUGGESTION.
+  (2) **edge cases** — boundaries, empty input, concurrent
   calls; (3) **error handling** — all failure paths handled appropriately; (4) **security** — input
   validation, secrets kept out of logs and responses; (5) **contract** — public interface matches
   what callers expect; (6) **test coverage** — critical paths and all ACs exercised; (7)

@@ -23,6 +23,21 @@ Check:
 **CRITICAL if:** a reachable behavioral test/reproduction demonstrates an unmet AC, wrong output,
 security exposure, or data-integrity failure with consequential impact.
 
+**Task-flow lens (user-facing flows):** judge the flow by the user's path to the goal, not only by
+its look. Walk each goal in `PLAN_CONTEXT`'s `## Task flow` table (or the ACs) and report the
+measured main-path steps (navigation, selections, typed fields, confirmations) against the budget.
+Flag an extra step; required typing where the system knows or can propose the value (stored
+state, derived value, last choice, AI proposal); non-required fields on the main path; more than
+one primary action; a decision control away from its evidence or without the context it needs
+(what changed, why it was returned, confidence, citations); and an AI value not marked as a
+proposal or approved without an explicit, audited human decision. Automation that needs no
+judgement (obvious selection, filters, links to pending work) is expected.
+
+**Task-flow severity** follows the Blocking Basis: CRITICAL when a walk-through reproduces an
+unmet budget, prefill, or decision context that an AC states (`blocks_because.kind: ac`); MAJOR
+with `kind: constraint` when it breaks a documented persona need in the plan's hard constraints;
+otherwise SUGGESTION, including every `AC-none` row.
+
 ---
 
 ### 2. Edge Cases

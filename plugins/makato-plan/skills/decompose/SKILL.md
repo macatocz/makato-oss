@@ -4,11 +4,11 @@ description: >-
   Decompose shaped features into vertically-sliced stories with acceptance
   criteria — decompose, vertical slice, story slicing, break down feature,
   split into stories. Use after PRD and architecture are approved.
-version: "1.5.0"
+version: "1.6.0"
 argument-hint: "[slug]"
 metadata:
   authors: ["makato-plan"]
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-19"
 ---
 
 # Decompose
@@ -368,6 +368,8 @@ Run three dedicated agents **in parallel** against the proposed stories:
 1. **po-reviewer agent** (Product Owner perspective):
    - Challenges: value, scope, phase assignment, user outcomes
    - Reads: proposed stories + prd.md + decisions.md
+   - For a user-facing flow: checks that the user goals, a main-path step budget, and the
+     sources of prefilled values and automation are named
 
 2. **dev-reviewer agent** (Lead Developer perspective):
    - Challenges: feasibility, technical risk, dependencies, estimates
@@ -379,6 +381,8 @@ Run three dedicated agents **in parallel** against the proposed stories:
    - Reads: proposed stories + prd.md + design.md + decisions.md
    - For each scenario: if a concrete shell command exists that would verify this scenario
      in a running environment, record it as `verificationCommand`; otherwise omit the field.
+   - For a user-facing flow: the happy-path scenario asserts the main-path step budget and
+     the values shown prefilled for confirmation
 
 **Output**: Structured per-story feedback from each perspective + draft Gherkin from QA.
 The qa-reviewer's draft Gherkin is later copied into each story's
@@ -456,6 +460,9 @@ Tell the user:
    These drafts are the seed input that the downstream `create-acceptance-tests` skill
    refines into polished `acceptanceTestCases[]`. If a story has no qa-reviewer draft
    (e.g., agent skipped it), leave `successScenarios: []` and flag it in Step 8 validation.
+   Keep a story's task-flow scenario (goal reached within the step budget, known or proposed
+   values prefilled and editable) intact: it is the acceptance criterion that build review and
+   runtime QA block on.
 5. Apply progressive detail decay:
    - Story 1 (foundation): Full Gherkin scenarios, detailed scope, clear boundaries
    - Middle stories: Moderate detail, key scenarios
@@ -575,6 +582,8 @@ Not strict — some fields are intentionally rough at this stage.
 
 - At least 1 successScenario (high-level, not exhaustive —
   populated from qa-reviewer drafts in Step 7.4; warn if a story has none)
+- A task-flow scenario for each story with a user-facing flow — warn (do NOT block):
+  `story <n> has a UI flow but no step-budget scenario — extra steps cannot block review`
 - definitionOfDone (at least 2 product-level conditions)
 - A `type:` label in `stories[].labels[]` (#272) — Step 7.12 emits one per story; warn (do
   NOT block) if a story is missing it, since `to-issues` can still fall back to its text

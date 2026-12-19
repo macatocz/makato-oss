@@ -5,12 +5,12 @@ description: >-
   runtime, write tests after. Autonomous. Use after refine for UI,
   config, or migration work, or when implement-goal tasks remain
   from a mixed plan.
-version: "1.11.0"
+version: "1.12.0"
 argument-hint: "[work-item-key]"
 allowed-tools: [Bash]
 metadata:
   authors: [makato-build]
-  last_updated: "2026-10-17"
+  last_updated: "2026-12-19"
 ---
 
 ## When to Use
@@ -201,6 +201,10 @@ and existing dependencies identified during `/refine`.
 
 For UI tasks: implement against `prototype.html` as the visual target if it exists.
 The prototype shows intent — match structure and behavior, not pixel-perfect styling.
+When `PLAN_CONTEXT` carries a `## Task flow` table, build to it: show its values prefilled as
+editable fields (AI values marked as proposals), present only required fields, give each surface
+one primary action, and place decision controls beside the evidence and context they judge.
+Approval stays an explicit user step.
 
 Do not write any tests during this phase.
 
@@ -216,7 +220,9 @@ Compile and run. The BUILD phase is not complete until the code compiles and run
 Fix all compilation errors and runtime crashes before writing any tests. A test written for
 broken code tests the wrong thing.
 
-- For UI tasks: verify the component renders without errors in the browser/test renderer
+- For UI tasks: verify the component renders without errors in the browser/test renderer, then
+  walk each `## Task flow` goal the task touches and count its main-path steps against the
+  budget; an extra step or required typing where a prefill is planned is a fix, not a test note
 - For config tasks: verify the system starts with the new configuration
 - For migrations: run against the test database and verify the schema is correct
 

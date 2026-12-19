@@ -2,7 +2,7 @@
 name: impeccable-frontend-design
 description: Establish and implement a distinctive creative direction for new or intentionally redesigned frontend surfaces. Use when a new aesthetic direction is requested or unresolved, not as mandatory preparation for every layout repair. Existing-design fixes use their established design authority; component-pattern lookup belongs to ui-design-brain.
 license: Apache 2.0. Based on Anthropic's frontend-design skill. See NOTICE.md for attribution.
-version: "1.1.0"
+version: "1.2.0"
 ---
 
 ## Target-stack adaptation (makato-ux)
@@ -128,6 +128,8 @@ Make interactions feel fast. Use optimistic UI—update immediately, sync later.
 **DO**: Use progressive disclosure—start simple, reveal sophistication through interaction (basic options first, advanced behind expandable sections; hover states that reveal secondary actions)
 **DO**: Design empty states that teach the interface, not just say "nothing here"
 **DO**: Make every interactive surface feel intentional and responsive
+**DO**: Shape the flow around the user's goal: prefill values the system knows or can propose (marking AI values as proposals) as editable fields, show only required fields, give each surface one primary action, and keep decision controls beside the evidence they judge
+**DON'T**: Add steps or require typing that the system could propose, or let automation approve on the user's behalf
 **DON'T**: Repeat the same information—redundant headers, intros that restate the heading
 **DON'T**: Make every button primary—use ghost buttons, text links, secondary styles; hierarchy matters
 

@@ -1,5 +1,6 @@
 ---
 name: runtime-qa
+version: "1.1.0"
 description: >-
   Autonomous runtime-QA agent. Launches the built app via the
   `## Runtime verification` command from `plan-<N>.md`, drives critical paths
@@ -164,6 +165,10 @@ For each acceptance criterion in `AC_LIST`, derive the critical path(s) to exerc
 2. Execute each sequence using the available Playwright MCP tools
    (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, etc.).
 3. Record the observed outcome (pass/fail/partial) against the AC expectation.
+4. When `PLAN_PATH` has a `## Task flow` table, run each goal's main path and count every
+   navigation, selection, typed field, and confirmation. Record the measured count against the
+   budget and each field the user had to type although the table names a prefill source.
+   An extra step, that typing, or a decision control without its context is a finding.
 
 Scoring rubric:
 
@@ -173,10 +178,13 @@ Scoring rubric:
 | MAJOR | AC is achievable but with degraded UX (missing UI element, wrong data, error shown) |
 | ADVISORY | Minor cosmetic / UX issue that does not block the AC outcome |
 
+Task-flow findings: CRITICAL when the row's AC states the budget, prefill, or decision context
+that was not met (that AC fails); MAJOR when the row is `AC-none` or the budget is `proposed`.
+
 Log after all paths are exercised:
 
 ```jsonl
-{"ts":"<ISO>","skill":"runtime-qa","story":"<SPEC_KEY>","step":"runtime-qa-findings","status":"ok","data":{"paths_exercised":<N>,"findings":[{"ac":"<AC-N>","severity":"<CRITICAL|MAJOR|ADVISORY>","description":"<one line>"}]}}
+{"ts":"<ISO>","skill":"runtime-qa","story":"<SPEC_KEY>","step":"runtime-qa-findings","status":"ok","data":{"paths_exercised":<N>,"task_flow":[{"goal":"<goal>","ac":"<AC-N|AC-none>","budget":<N>,"measured":<N>,"typed_despite_prefill":<N>}],"findings":[{"ac":"<AC-N>","severity":"<CRITICAL|MAJOR|ADVISORY>","description":"<one line>"}]}}
 ```
 
 ### Step 4 — Score findings and prepare R1

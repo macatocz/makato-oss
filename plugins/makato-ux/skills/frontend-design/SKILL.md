@@ -6,10 +6,10 @@ description: >-
   component-pattern lookup (ui-design-brain), Penpot canvas work (penpot-uiux-design),
   repeatable E2E authoring (e2e-testing-patterns), or standalone browser verification
   (webapp-testing). Existing-layout fixes may use the specific UX repair skill directly.
-version: "1.3.0"
+version: "1.4.0"
 argument-hint: "[brief description of UI surface to build or restyle]"
 metadata:
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-19"
 ---
 
 # frontend-design
@@ -201,6 +201,13 @@ Emit audit entry for Step 3, recording whether any clustering revision occurred.
 Write production-grade, functional code. The aesthetic guidance below applies where the
 approved direction leaves a choice open; existing tokens, components, and brand rules win.
 
+**Task flow first.** Build the user's path to the goal before the decoration around it. Within
+the main-path step budget from the plan or design document: show values the system knows or can
+propose (stored state, derived values, the last choice, an AI proposal) prefilled and editable,
+marking AI values as proposals; show only required fields; give each surface one primary action;
+place decision controls beside the evidence and context they judge; automate no-judgement
+selections and filters; keep approval an explicit user step.
+
 **Typography carries the personality.** Pair a distinctive display face with a refined
 body face — not the families you reach for on every project. Set a clear type scale with
 intentional weights, widths, and spacing. Avoid Inter, Roboto, Arial, and system-font
@@ -248,5 +255,8 @@ Reference: `references/copy-and-validation.md` — UX copy principles section.
 MANDATORY: load `@references/copy-and-validation.md` before running the validation checklist.
 
 Reference: `references/copy-and-validation.md` — validation checklist section.
+
+Then walk each primary goal and count its main-path steps against the budget. Fix an extra
+step, typing where a value could be prefilled, or a decision without its context before handoff.
 
 Emit session-end audit entry after Step 6 completes.

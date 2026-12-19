@@ -1,9 +1,9 @@
 ---
 name: critique
-description: Evaluate design from a UX perspective, assessing visual hierarchy, information architecture, emotional resonance, cognitive load, and overall quality with quantitative scoring, persona-based testing, and actionable feedback. Use when the user asks to review, critique, evaluate, or give feedback on a design or component.
+description: Evaluate design from a UX perspective, assessing visual hierarchy, information architecture, emotional resonance, cognitive load, task-flow efficiency, and overall quality with quantitative scoring, persona-based testing, and actionable feedback. Use when the user asks to review, critique, evaluate, or give feedback on a design or component.
 user-invocable: true
 argument-hint: "[area (feature, page, component...)]"
-version: "1.1.0"
+version: "1.2.0"
 ---
 
 ## Audit Emission (MANDATORY)
@@ -100,6 +100,13 @@ to load every guideline from another skill or reject an intentional brand choice
 - Are labels and buttons unambiguous?
 - Does error copy help users fix the problem?
 
+### 11. Task-Flow Efficiency
+Judge the interface by the user's path to the goal, not only by its look. For each primary goal:
+- **Step count**: count the main-path steps (navigation, selections, typed fields, confirmations) and compare them with the budget in the plan or design document, when one exists.
+- **Prefill, then confirm**: are values the system knows or can propose (stored state, derived values, the last choice, an AI proposal) shown prefilled and editable? Is typing from scratch required only where no proposal is possible, and are only required fields shown?
+- **One next step**: does each surface have one primary action toward the goal? Do decision controls sit beside the evidence they judge, with the context the decision needs (what changed, why it was returned, confidence and citations)?
+- **Automate without deciding**: is the no-judgement work automated (the obvious selection, filters, links to pending work) while approval stays an explicit human step, AI values are marked as proposals, and nothing invents an answer?
+
 ## Phase 2: Present Findings
 
 Structure your feedback as a design director would:
@@ -124,6 +131,15 @@ Score each of Nielsen's 10 heuristics 0–4. Present as a table:
 | **Total** | | **??/40** | **[Rating band]** |
 
 Be honest with scores. A 4 means genuinely excellent. Most real interfaces score 20–32.
+
+### Task Efficiency Score
+Score each primary goal 0–4 next to the Design Health Score; the lowest goal score is the overall Task Efficiency Score (4 = main path within budget, known values prefilled, one primary action per surface; 0 = the goal needs avoidable steps and retyping throughout):
+
+| Goal | Main-path steps (measured / budget) | Typed despite a proposal | Primary actions per surface | Missing decision context | Score |
+|------|------|------|------|------|------|
+| [goal] | ? / ? | [fields] | ? | [what is missing or "—"] | ? |
+
+An extra step, required typing where a proposal exists, or missing decision context on a main path is a Priority Issue; rate it at least P1 when it breaks an acceptance criterion or a documented persona need.
 
 ### Anti-Patterns Verdict
 **Start here.** Pass/fail: Does this look AI-generated? List specific tells from the skill's Anti-Patterns section. Be brutally honest.
