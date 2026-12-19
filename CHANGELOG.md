@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.178.1](https://github.com/macatocz/makato-oss/compare/v0.178.0...v0.178.1) (2026-12-19)
+
+
+### 🐛 Bug Fixes
+
+* **makato-build:** write and read the skill passport ([#218](https://github.com/macatocz/makato-oss/issues/218)) ([e9e3ac2](https://github.com/macatocz/makato-oss/commit/e9e3ac2548322dae4e33241edc83b3a0bda4e6b1))
+
 ## [0.178.0](https://github.com/macatocz/makato-oss/compare/v0.177.4...v0.178.0) (2026-12-19)
 
 
