@@ -4,7 +4,7 @@ description: >-
   Bridge a shaped Jira story, GitHub issue, or any work unit to an implementation plan — tasks, file
   targets, unit/integration test strategy, acceptance mapping. Use to start a build session before
   implement-tdd or implement-goal.
-version: "1.18.0"
+version: "1.19.0"
 argument-hint: "[work-item-key] [--autonomous]"
 allowed-tools:
   - Bash
@@ -215,6 +215,7 @@ Read from the resolved spec folder (`specs/<key>-*/`):
   use the first match.
 - `decisions.md` — optional
 - `prototype.html` — optional; if present, flag the story as having a UI reference
+- `ux.md` — optional; its Task flow table supplies UI goals, step budgets, and prefill sources
 
 **Detect the lightweight tier first.** Read `seed-manifest.json` if it exists and parse its optional
 `spec_tier` field. This is a NEW read for build-refine — earlier versions of this skill read no
@@ -577,6 +578,16 @@ write a `## Runtime verification` section into `plan-<ISSUE_NUMBER>.md` per
 `@references/plan-schema.md` § _Runtime Verification Schema_. The command goes into a single fenced
 code block. When no command was elicited and none was found in the spec, do NOT emit the section —
 omit it entirely (the default for non-service stories).
+
+**Task flow rule** (stories with a user-facing flow): judge the plan by the user's path to the
+goal, not only by its look. Write a `## Task flow` section per `@references/plan-schema.md` §
+_Task Flow Schema_: per primary goal, the main-path steps (navigation, selections, typed fields,
+confirmations), the step budget, the values prefilled for confirmation and their source (stored
+state, derived value, last choice, AI proposal), what is automated without judgement, the one
+primary action, and the enforcing AC. Take budgets from the ACs, `prd.md`, `ux.md`, or
+`prototype.html`; with none, set the planned main-path count as `proposed`. A goal that no AC
+enforces gets `AC-none` and a Scope Flag proposing one, so review can block only through an AC.
+Approval stays an explicit human step. Omit the section for stories without a user-facing flow.
 
 Run:
 `"$MAKATO_BUILD_ROOT/shared/build-log.sh" "<key>" '{"ts":"…","skill":"build-refine","story":"<key>","step":"write-plan","status":"ok","data":{"tasks":<N>,"oracle_scenarios":<M>,"runtime_cmd":<true|false>,"plan_file":"<resolved-spec-folder>/plan-<ISSUE_NUMBER>.md","enriched_existing":<bool>}}'`

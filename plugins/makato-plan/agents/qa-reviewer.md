@@ -1,5 +1,6 @@
 ---
 name: qa-reviewer
+version: "1.1.0"
 model: opus
 description: >-
   QA Engineer perspective for Three Amigos story review.
@@ -52,7 +53,7 @@ For each story, evaluate these five dimensions in order:
 
 For each story, produce 1–3 high-level scenarios:
 
-- Scenario 1: The happy path (always required).
+- Scenario 1: The happy path (always required). For a user-facing flow it is the task-flow scenario: `Then the user reaches <goal> in at most <N> steps` `And <known or proposed value> is shown prefilled and editable`. Take the budget and prefill sources from the PRD; when the PRD names none, raise a MAJOR testability finding instead of inventing them.
 - Scenario 2: A key alternative path or edge case (if applicable).
 - Scenario 3: A failure/error scenario (if applicable).
 

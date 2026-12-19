@@ -9,12 +9,12 @@ description: >-
   gate. Supports explicit task-boundary checkpoint reviews without claiming final certification.
   Use after simplify, before verify. Trigger keywords: review, adversarial, diff-review,
   code-review, quality-gate, build-review, check implementation.
-version: "1.13.0"
+version: "1.14.0"
 argument-hint: "[work-item-key] [--checkpoint-task-ids <comma-separated task ids>]"
 allowed-tools:
   - Bash
 metadata:
-  last_updated: "2026-12-18"
+  last_updated: "2026-12-19"
 ---
 
 # Build Review
@@ -125,8 +125,9 @@ Read `plan.md` from that folder if it exists. Extract the full acceptance-criter
 authoritative plan or caller-provided story context. Set `PLAN_CONTEXT_PRESENT=true` only when that
 source exists, assign stable IDs from it (or `AC-1`, `AC-2`, … in document order), and encode the
 complete, non-empty set in `EXPECTED_AC_IDS` as comma-separated IDs. Unknown or empty IDs are not a
-zero-AC assertion: return non-success rather than launch a normal review or claim completion. The
-runtime pins this first complete set in the ledger; later gates cannot shrink it. A checkpoint still
+zero-AC assertion: return non-success rather than launch a normal review or claim completion. Carry
+the plan's `## Task flow` section, when present, into `PLAN_CONTEXT` for the task-flow lens. The
+runtime pins the first complete AC set in the ledger; later gates cannot shrink it. A checkpoint still
 pins the full story AC set, but its `checkpoint` event omits `--expected-ac-ids` and judges only the
 completed-task scope.
 

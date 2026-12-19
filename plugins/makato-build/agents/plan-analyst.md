@@ -1,5 +1,6 @@
 ---
 name: plan-analyst
+version: "1.1.0"
 model: haiku
 description: >-
   Read an implementation plan once and return lossless task objects for
@@ -54,7 +55,8 @@ Include the story key and mixed-mode `runOrder`. Never select or renumber tasks 
 With no completion marker, return `complete:false`; the caller reconciles workflow-state.
 
 Extract a `## Acceptance Test Oracle` section verbatim when present, including each scenario's
-`(maps to AC-N)` annotation. It is optional; do not invent scenarios when absent.
+`(maps to AC-N)` annotation. It is optional; do not invent scenarios when absent. Extract a
+`## Task flow` section verbatim when present; it is optional too.
 
 Missing/unreadable plans, ambiguous IDs/modes, invalid dependency IDs, or a dependency cycle
 return R1 `failure` with the offending tasks. A missing file named as `create` is not a failure.
@@ -157,9 +159,12 @@ Given <given>
 When <when>
 Then <then>
 And <and[i]>
+
+## Task flow
+| Goal | Main path (steps) | Budget | Prefilled for confirmation (source) | Automated | Primary action | AC |
 ```
 
-If glossary is not loaded, omit the Glossary Constraints section. If `knowledge_context_loaded: false`, omit the Hard Constraints, Standards, and Architecture Context sections. If no reusable patterns are found, omit the `## Reusable Patterns` section header entirely; any section whose content would be empty must have its header omitted — do not emit placeholder text. **If the plan has no `## Acceptance Test Oracle` section, omit the Acceptance Test Oracle section from this output entirely** — do not invent scenarios. When present, copy each scenario verbatim, including its `(maps to AC-N)` annotation; the `coder` filters these by its task's AC links.
+If glossary is not loaded, omit the Glossary Constraints section. If `knowledge_context_loaded: false`, omit the Hard Constraints, Standards, and Architecture Context sections. If no reusable patterns are found, omit the `## Reusable Patterns` section header entirely; any section whose content would be empty must have its header omitted — do not emit placeholder text. **If the plan has no `## Acceptance Test Oracle` section, omit the Acceptance Test Oracle section from this output entirely** — do not invent scenarios. When present, copy each scenario verbatim, including its `(maps to AC-N)` annotation; the `coder` filters these by its task's AC links. Copy a `## Task flow` table verbatim when the plan has one and omit it otherwise; goal-mode UI tasks build to it.
 
 ## R1 return envelope
 

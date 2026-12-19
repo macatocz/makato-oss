@@ -5,6 +5,17 @@ Changes are grouped by skill/agent/component. Within each group, latest version 
 
 ## [Unreleased]
 
+### Changed — task-flow budgets for user-facing stories
+
+- **`create-ux` v1.4.0** adds Step 3a: a Task flow table per primary goal with the main-path
+  step budget, prefill and automation sources, and the primary action. The budget is proposed
+  as a `prd.md` success criterion so it reaches `decompose`.
+- **`decompose` v1.6.0** asks the PO and QA reviewers for a task-flow scenario on each story
+  with a user-facing flow and warns in Step 8 when one is missing.
+- **`po-reviewer` v1.1.0** checks that goals, budget, and prefill sources are named and carried
+  by an acceptance criterion; **`qa-reviewer` v1.1.0** drafts the step-budget happy path.
+- **`create-acceptance-tests` v1.6.0** keeps step budgets and prefills when refining scenarios.
+
 ### Fixed — OMP installs keep skill `shared/` symlinks inside the plugin
 
 - An OMP extension (`omp/repair-symlinks.mjs`) restores the relative skill `shared/` links that

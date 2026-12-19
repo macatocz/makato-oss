@@ -5,12 +5,12 @@ description: >-
   (3-5 per foundation/happy-path story, 1-3 per edge-case story). Use after
   decompose to create acceptance tests, generate Gherkin scenarios, or refine
   test cases.
-version: "1.5.0"
+version: "1.6.0"
 argument-hint: "[slug]"
 allowed-tools: [Read, Write, Agent, Bash]
 metadata:
   authors: [makato-plan]
-  last_updated: "2026-08-15"
+  last_updated: "2026-12-19"
 ---
 
 # Create Acceptance Tests
@@ -203,6 +203,11 @@ Agent({
        user-level intent only.
     6. **Scenario count** — 3–5 scenarios for foundation/happy-path stories; 1–3 for
        edge-case stories. Minor variations belong in automated unit tests, not here.
+
+    ## TASK FLOW
+    When a source scenario states a main-path step budget or values shown prefilled for
+    confirmation, keep the number and the prefill in the Then/And steps. Never drop or
+    loosen them: build review and runtime QA enforce the user-facing flow through them.
   "
 })
 ```

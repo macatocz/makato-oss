@@ -8,12 +8,12 @@ description: >-
   Dispatched by the PO-agent after build-verify-spec succeeds and before
   build-push-to-git. Keywords: runtime-qa, playwright, acceptance-criteria,
   build-verify, runtime-verification, health-check.
-version: "1.0.3"
+version: "1.1.0"
 argument-hint: "<work-item-key> [--autonomous]"
 tools: Bash, Read, Agent
 metadata:
   authors: ["makato-build"]
-  last_updated: "2026-08-05"
+  last_updated: "2026-12-19"
 ---
 
 <!-- markdownlint-disable MD013 -->
@@ -134,6 +134,10 @@ to the consumer repository) with the following bundle:
 | `WORKTREE_PATH` | `$WORKTREE_PATH` |
 | `REPO_ROOT` | `$REPO_ROOT` |
 | `SPEC_KEY` | `<work-item-key>` |
+
+For a user-facing flow, the agent also measures each goal in the plan's `## Task flow` table
+(main-path steps against the budget, typing despite a planned prefill, missing decision context)
+and logs the counts as `data.task_flow[]`; severity per `references/severity-contract.md`.
 
 ### Step 4 — Parse R1 and route
 

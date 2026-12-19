@@ -9,6 +9,15 @@
 
 ### Changed
 
+- **`critique` v1.2.0** scores task-flow efficiency next to the visual and UX dimensions:
+  per primary goal, main-path steps against the budget, typing where a proposal exists, primary
+  actions per surface, and missing decision context. A breach of an acceptance criterion or a
+  documented persona need is at least P1.
+- **`frontend-design` v1.4.0** and **`impeccable-frontend-design` v1.2.0** build the user's path
+  first: prefilled, editable values (AI values marked as proposals), only required fields, one
+  primary action per surface, and explicit approval. `frontend-design` validation counts each
+  goal's steps against its budget.
+
 - Existing-design UX passes share scoped preparation instead of requiring a full
   frontend/brand-discovery workflow. Adapt, normalize, and polish focus checks on
   affected supported states while retaining runtime, keyboard, focus, and contrast evidence.

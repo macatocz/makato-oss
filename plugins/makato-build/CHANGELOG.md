@@ -10,6 +10,18 @@ here on merge to main; release-please will date and version them at the next rel
 
 ## [Unreleased]
 
+### Changed — task-flow efficiency for user-facing flows (build-refine 1.19.0, build-implement-goal 1.12.0, build-review 1.14.0, build-runtime-qa 1.1.0, diff-reviewer 1.9.0, plan-analyst 1.1.0, runtime-qa 1.1.0)
+
+- **Plan.** `build-refine` writes an optional `## Task flow` table: per goal, main-path steps,
+  budget, prefilled values and their source, automation, primary action, and the enforcing AC
+  (`AC-none` plus a Scope Flag when no AC covers it). `plan-analyst` passes it through.
+- **Build.** `build-implement-goal` builds UI to the table and counts steps during VERIFY RUNTIME.
+- **Review.** `review-criteria.md` adds a task-flow lens to correctness. It blocks only through
+  the Blocking Basis: CRITICAL for an unmet AC-stated budget, prefill, or decision context; MAJOR
+  for a documented persona constraint; otherwise SUGGESTION.
+- **Runtime QA.** `runtime-qa` measures each goal against its budget and logs
+  `data.task_flow[]`; an AC-stated breach is CRITICAL, an `AC-none` or proposed row MAJOR.
+
 ### Changed — bounded build-review convergence (build-review 1.13.0, diff-reviewer 1.8.0)
 
 - **Blocking basis.** A CRITICAL/MAJOR finding blocks only with `blocks_because` naming an AC, a

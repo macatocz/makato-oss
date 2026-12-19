@@ -34,6 +34,9 @@ All fields are required unless marked optional.
 ## Runtime verification   (optional)
 <single shell command declared as a fenced code block — see Runtime Verification Schema below. Omitted when the story has no service/API runtime health-check to declare.>
 
+## Task flow   (optional)
+<per-goal step budget, prefill sources, and enforcing AC — see Task Flow Schema below. Omitted when the story has no user-facing flow.>
+
 ## Scope Flags
 <optional warnings about task count, ambiguity, or split recommendations>
 ```
@@ -150,6 +153,25 @@ Rules:
   `"plan"` when the command came from `plan-<N>.md`, `"gate-scout"` when it came from gate-scout
   discovery, `"none"` when both are absent.
 
+## Task Flow Schema
+
+Optional section. Written **only** for stories with a user-facing flow; omitted otherwise.
+
+```text
+## Task flow
+
+| Goal | Main path (steps) | Budget | Prefilled for confirmation (source) | Automated | Primary action | AC |
+|------|-------------------|--------|-------------------------------------|-----------|----------------|----|
+| <goal> | 1 open <surface> → 2 confirm <field> → 3 approve | 3 | <field> (stored state / derived / last choice / AI proposal) | <obvious selection, filter, link> | <next step> | AC-2 |
+```
+
+- Count every navigation, selection, typed field, and confirmation on the main path.
+- `Budget` comes from the spec; a budget set by build-refine is written `3 (proposed)`.
+- `AC` names the AC that states the budget, prefill, or decision context. `AC-none` means review
+  and runtime QA report the gap without blocking; add a Scope Flag proposing an AC.
+- AI values are proposals the user confirms; approval is always an explicit step on the path.
+- `implement-goal` builds to this table, `build-review` checks it, and `runtime-qa` measures it.
+
 ## Validation Rules
 
 - Every AC from stories.json must appear in the coverage table
@@ -169,3 +191,5 @@ Rules:
 - `## Runtime verification` is optional — present only for service/API stories that declare a
   health-check or smoke command; must contain exactly one fenced code block with a single shell
   expression; must NOT declare a timeout (use `HEALTH_CHECK_TIMEOUT_SECONDS` env-var instead)
+- `## Task flow` is optional — present only for stories with a user-facing flow; every row names a
+  budget and an AC from the coverage table or `AC-none`

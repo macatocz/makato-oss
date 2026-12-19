@@ -60,6 +60,15 @@
 4. **Success Criteria**: {what indicates success}
 ```
 
+### Task Flow
+```markdown
+## Task Flow
+
+| Goal | Main-path steps (navigation, selections, typed fields, confirmations) | Budget | Prefilled / proposed values and source | Automated (no judgement) | Primary action |
+|------|------|--------|------|------|------|
+| {goal} | {N}: {step list} | ≤ {N} | {field}: {stored state / derived / last choice / AI proposal} | {obvious selection, filter, link to pending work} | {next step} |
+```
+
 ---
 
 ## Information Architecture

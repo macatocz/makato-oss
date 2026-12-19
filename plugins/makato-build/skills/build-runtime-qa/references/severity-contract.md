@@ -13,6 +13,8 @@
 
 Key distinction: CRITICAL means the feature is **not shippable** as-is; MAJOR/ADVISORY means it is shippable but noted for follow-up.
 
+Task-flow rows follow the same rubric: an unmet step budget, prefill, or decision context that an AC states means that AC fails (CRITICAL); an `AC-none` or `proposed` row is MAJOR.
+
 ## Why parse failure is advisory, not CRITICAL
 
 The `runtime-qa` agent emits the R1 block as the **last** fenced ` ```json ` block in its output. In rare

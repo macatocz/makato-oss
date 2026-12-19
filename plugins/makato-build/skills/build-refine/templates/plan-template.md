@@ -39,6 +39,11 @@ curl -sf http://localhost:8080/health | grep '"status":"ok"'
 -->
 <runtime-verification>
 
+## Task flow
+
+<!-- Optional: keep this section only for stories with a user-facing flow. Remove the heading and this comment entirely otherwise. Format: the Task Flow Schema table in references/plan-schema.md. -->
+<task-flow>
+
 ## Scope Flags
 
 <scope-flags>
