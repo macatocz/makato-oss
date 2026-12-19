@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.178.0](https://github.com/macatocz/makato-oss/compare/v0.177.4...v0.178.0) (2026-12-19)
+
+
+### ✨ Features
+
+* **makato-build:** bound build-review convergence ([#216](https://github.com/macatocz/makato-oss/issues/216)) ([182fc2d](https://github.com/macatocz/makato-oss/commit/182fc2dc42c2dcc68fac7b43e42bc2578b479f97))
+
+
+### 🐛 Bug Fixes
+
+* **makato:** keep OMP-installed plugin symlinks inside the plugin ([#214](https://github.com/macatocz/makato-oss/issues/214)) ([8655519](https://github.com/macatocz/makato-oss/commit/8655519b07837bc361ebab8df29fc008947bcb93))
+
 ## [0.177.4](https://github.com/macatocz/makato-oss/compare/v0.177.3...v0.177.4) (2026-12-18)
 
 
