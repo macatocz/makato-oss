@@ -147,8 +147,9 @@ bundle. The coder invokes each listed skill sequentially before RED/BUILD as adv
 (weight = `SCOUT_SUMMARY`; never overrides Hard Constraints; missing skill → warn+skip, never
 HALT). **Omit the field entirely when absent — never write an empty array.**
 
-**Skill-passport writer + advisory gate (F3 / #147):** routed agents write a passport node to
-`specs/<key>-*/skill-passport.json` (gated by `should_emit_f4_log` in `shared/skill_passport.py`).
+**Skill-passport writer + advisory gate (F3 / #147):** `coder` and `sensor-fixer` append one node
+per dispatch to `specs/<key>-*/skill-passport.json` through `shared/skill_passport.py write`,
+which skips agents that opt out (`should_emit_f4_log` in `shared/skill_routing.py`).
 `build-verify` Step 9 compares `skills_invoked_transitively` against `skills_expected` (from the
 final diff via `skill-bundles.yml`) and emits one advisory `build.jsonl` warning per missing skill.
 **Advisory only — never fails the build (NFR-R2).** Absent/malformed passport → note + proceed.

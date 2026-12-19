@@ -25,12 +25,21 @@ write_passport(dir, node) -> None
 
 compute_rollup(passport) -> dict
     Inject ``skills_invoked_transitively`` key per session node (in-memory only).
+
+CLI (the routed agents' writer and build-verify Step 9b's reader)
+---
+``skill_passport.py write --dir D --agent-file F --agent A --task-id T [--skill S ...]``
+    Append one node unless *F* opts out (``skill_routing: disabled``).
+``skill_passport.py invoked --dir D``
+    Print the bare skill ids invoked across the passport as a JSON list; exit 1 when absent.
 """
 
 from __future__ import annotations
 
+import argparse
 import fcntl
 import json
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -196,3 +205,42 @@ def _enrich_node(node: dict) -> None:
     acc: set[str] = set()
     _collect_skills(node, acc)
     node["skills_invoked_transitively"] = sorted(acc)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def _main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Write or read the run's skill passport.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    write = commands.add_parser("write", help="append one agent node")
+    write.add_argument("--dir", required=True, type=Path, help="spec folder holding build.jsonl")
+    write.add_argument("--agent-file", required=True, type=Path, help="the writing agent's definition")
+    write.add_argument("--agent", required=True)
+    write.add_argument("--task-id", required=True)
+    write.add_argument("--skill", action="append", default=[], help="an invoked skill; repeatable")
+    invoked = commands.add_parser("invoked", help="print the invoked skill ids as a JSON list")
+    invoked.add_argument("--dir", required=True, type=Path)
+    args = parser.parse_args(argv)
+
+    if args.command == "write":
+        from skill_routing import should_emit_f4_log
+
+        if should_emit_f4_log(args.agent_file):
+            node = {"agent_name": args.agent, "task_id": args.task_id, "skills_invoked": sorted(set(args.skill)), "children": []}
+            write_passport(args.dir, node)
+        return 0
+
+    passport = read_passport(args.dir)
+    if passport is None:
+        return 1
+    # Agents record "plugin:skill-id"; skill-bundles.yml expectations are bare ids.
+    skills = {skill.rsplit(":", 1)[-1] for session in passport["sessions"] for skill in skills_invoked_transitively(session)}
+    print(json.dumps(sorted(skills)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main(sys.argv[1:]))
