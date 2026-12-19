@@ -82,3 +82,32 @@ it already implements this safely.
   parameter. Compare actual caller/signature and traceback timestamps before editing code.
 - Health at `/docs-manager/_stcore/health` proves Streamlit readiness only. Verify authenticated
   `/import` chat separately through the public route, using the configured TLS trust chain.
+
+## Vast guarded refresh (fast path, minimal outage)
+
+On the Vast host the live tree is written only by the guarded maintenance owner
+(`scripts/source_rollout.py` through `scripts/vast-deploy-dev.sh`); never fast-forward
+`/opt/sagibeast` or recreate containers by hand. Everything that can fail goes before the outage:
+
+```bash
+# from a checkout at least as new as the target, e.g. a worktree of origin/development
+sudo scripts/vast-refresh.sh --check                   # 0 ready, nonzero not ready; nothing changes
+sudo scripts/vast-refresh.sh [--approved-by <owner>]   # prepare (runtime, Body plan), then deploy
+```
+
+The wrapper pins the ref to one SHA and runs `vast_refresh_prepare.py` then
+`vast-deploy-dev.sh --on-host` from its own directory; the deploy starts only after a ready
+report. If the target predates these scripts, run them from a newer worktree.
+
+Lessons from the 2026-12-07 refresh (37 min outage, ~5.5 min of real work):
+
+- A `uv.lock` change without a rebuilt frozen runtime fails `manifest_unavailable` (exit 70,
+  before outage). Rebuild `FROM` the running runtime; BuildKit needs a tag, not a bare image id.
+- A Body plan approved for a previous change is structurally valid and the controller accepts it;
+  approval scope is policy. Prepare backups (Body ~17 GiB, ~5 min) and the plan *before* deploying,
+  never while intake is closed. Check disk headroom first.
+- `graceful_stop_timeout: <id>` (exit 66) keeps the outage and state. The platform worker can ignore
+  SIGTERM while Temporal schedules are paused; resume by re-running the same deploy (it resumes the
+  durable transaction), do not `docker kill`. Watch `docker ps` for the stuck worker during stop.
+- Run on-host with `--on-host` (no SSH, values from `/etc/default/sagibeast`); run long steps from a
+  script file with a log under `/root`, not an interactive pipeline.

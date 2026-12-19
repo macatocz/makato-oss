@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `sagibeast-refresh-runtime` 1.1.0 — documents the Vast guarded refresh fast path:
+  `scripts/vast-refresh.sh --check`, then prepare (frozen runtime and change-scoped Body plan)
+  while the stack still serves, then `vast-deploy-dev.sh --on-host`. Adds the 2026-12-07 refresh
+  lessons (`manifest_unavailable`, Body plan and backup preparation before the outage,
+  `graceful_stop_timeout` resume instead of `docker kill`).
+
 ### Fixed
 
 - **`dotx-schema-extractor` tests are collectable again from the repo-level `pytest` run.**
