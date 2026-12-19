@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.179.0](https://github.com/macatocz/makato-oss/compare/v0.178.1...v0.179.0) (2026-12-19)
+
+
+### ✨ Features
+
+* **makato-plan,makato-build,makato-ux:** add task-flow efficiency rule for UI flows ([#219](https://github.com/macatocz/makato-oss/issues/219)) ([2cc9a3c](https://github.com/macatocz/makato-oss/commit/2cc9a3c9306853a54b7eb829b45093b3689c1dd5))
+
 ## [0.178.1](https://github.com/macatocz/makato-oss/compare/v0.178.0...v0.178.1) (2026-12-19)
 
 
